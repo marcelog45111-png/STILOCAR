@@ -1,0 +1,29 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@200..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css"></head><body><main class="pagina" id="m"></main>
+<script type="module">
+import { folhaHtml } from '/js/folha.js';
+import { OFICINA_PADRAO } from '/js/dados.js';
+const nomes = ['Óleo 5W30 sintético','Filtro de óleo','Filtro de ar','Filtro de combustível','Filtro de cabine','Pastilha de freio dianteira','Disco de freio dianteiro','Fluido de freio DOT 4','Correia dentada','Tensor da correia','Bomba d\'água','Aditivo do radiador','Velas de ignição'];
+const os = { numero: 37, versao: 1, situacao: 'orcamento', data: '2026-12-09', cliente: { nome: 'João Pereira', telefone: '(12) 99195-7528', cpf: '529.982.247-25' },
+  veiculo: { modelo: 'Peugeot 2008 2021 Griffe 1.6 16V Aut.', marca: 'Peugeot', modeloBase: '2008', ano: 2021, placa: 'GGH-0442', km: '84.571' }, inicio: '2026-12-10', itens: nomes.map((n, i) => ({ descricao: n, qtd: i === 12 ? 4 : 1, valor: [320,45,60,70,55,280,640,90,380,260,420,48,150][i], garantiaDias: i === 8 ? 365 : null })),
+  maoDeObra: 900, desconto: 0, pagamento: { formas: ['pix','entrada'], entrada: 1000 }, prazo: '2026-12-12', garantiaDias: 90, pecasOriginais: true, observacoes: 'Barulho na suspensão dianteira ao passar em lombada.', assinatura: null };
+// ?assinado: mesma folha, assinada, com a trilha (para conferir o comprovante no PDF)
+if (location.search.includes('assinado')) {
+  const { sha256 } = await import('/js/folha.js');
+  const { textoParaAssinar, textoDoAceite } = await import('/js/conta.js');
+  os.situacao = 'os';
+  os.historico = [
+    { evento: 'criado', quando: '2026-12-09T13:02:10.000Z' },
+    { evento: 'enviado', quando: '2026-12-09T13:20:44.000Z', detalhe: 'WhatsApp (12) 99195-7528' },
+    { evento: 'aberto', quando: '2026-12-09T14:05:12.000Z', aparelho: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari', meio: 'link' },
+    { evento: 'assinado', quando: '2026-12-09T14:07:39.000Z', aparelho: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari' },
+  ];
+  os.assinatura = { nome: 'João Pereira', cpf: '529.982.247-25', quando: '2026-12-09T14:07:39.000Z', meio: 'link', horaDe: 'aparelho', fuso: 'America/Sao_Paulo', tela: '393x852',
+    aparelho: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari', versao: 1, aceite: textoDoAceite(os, OFICINA_PADRAO),
+    imagem: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 90"><path d="M10 60 C40 10, 70 90, 100 40 S160 20, 190 55 S250 70, 290 30" fill="none" stroke="#1c1b19" stroke-width="3"/></svg>') };
+  os.assinatura.hash = await sha256(textoParaAssinar(os, OFICINA_PADRAO));
+}
+document.getElementById('m').innerHTML = await folhaHtml(os, OFICINA_PADRAO);
+await document.fonts.ready; document.title = 'pronto';
+</script></body></html>

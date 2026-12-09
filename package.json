@@ -1,0 +1,11 @@
+{
+  "name": "stilocar-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orçamento e ordem de serviço da Stilo Car no celular",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "servir": "node ferramentas/servir.mjs"
+  }
+}
