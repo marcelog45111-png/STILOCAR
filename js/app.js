@@ -260,6 +260,7 @@ async function telaOS(id) {
   totalAntes = null;
   const travado = !!os.assinatura;
   const ro = travado ? 'readonly' : '';
+  const campoPlaca = `<input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" spellcheck="false" ${travado ? ro : 'aria-describedby="erro-placa"'}>`;
   const p = os.pagamento || { formas: [] };
   const formas = Object.entries(c.FORMAS_DE_PAGAMENTO).map(([k, t]) =>
     `<button type="button" class="chip" data-forma="${k}" aria-pressed="${p.formas.includes(k)}" ${travado ? 'disabled' : ''}>${ICONE.check}${k === 'entrada' ? 'Entrada + restante' : t}</button>`).join('');
@@ -281,17 +282,20 @@ async function telaOS(id) {
 
       <section class="bloco" aria-labelledby="h-carro">
         ${cabeca(1, 'h-carro', 'Carro e cliente')}
-        <div class="dupla">
+        <div class="dupla${travado ? '' : ' dupla--placa'}">
           <div class="campo">
             <label for="placa">Placa</label>
-            <input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" aria-describedby="dica-placa" ${ro}>
+            ${travado ? campoPlaca : `<div class="campo-placa">
+              ${campoPlaca}
+              <button class="btn btn--buscar-placa" id="consultar-placa" type="button" data-acao="consultar-placa" aria-label="Consultar placa no Placa FIPE em outra aba" title="Consultar placa no Placa FIPE">${ICONE.busca}</button>
+            </div>`}
           </div>
           <div class="campo">
             <label for="km">KM</label>
             <input class="entrada num" id="km" data-campo="veiculo.km" data-formato="km" inputmode="numeric" value="${esc(os.veiculo.km)}" placeholder="84.571" ${ro}>
           </div>
         </div>
-        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Carro que já veio aqui: a placa preenche o resto.'}</p>
+        ${travado ? '' : '<p class="erro-campo" id="erro-placa" aria-live="polite"></p><p class="dica-campo">A lupa abre a consulta no Placa FIPE em outra aba.</p>'}
         <div class="campo" id="campo-carro">${campoDoCarro(os.veiculo, travado)}</div>
         <div class="campo">
           <label for="cliente">Cliente</label>
@@ -486,6 +490,11 @@ function ligarOS() {
 
   function aoTeclar(e) {
     const t = e.target;
+    if (t.id === 'placa' && !t.readOnly && e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      if (!e.repeat) document.getElementById('consultar-placa').click();
+      return;
+    }
     if (t.id === 'cliente') { tecladoDoCombo(e, 'sug-cliente', (li) => escolherCliente(li.dataset.cli)); return; }
     if (t.dataset.k !== 'descricao') return;
     const lista = document.getElementById(`sug-${t.dataset.item}`);
@@ -595,6 +604,15 @@ function ligarOS() {
         break;
       }
       case 'enviar': await enviar(); break;
+      case 'consultar-placa': {
+        const url = c.linkConsultaPlaca(os.veiculo.placa);
+        if (!url) {
+          marcarErro('placa', 'erro-placa', 'Digite uma placa como ABC-1234 ou ABC1D23.').focus();
+          break;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
+        break;
+      }
       case 'escolher-carro': await abrirEscolhaDoCarro(); break;
       case 'carro-manual': {
         document.getElementById('campo-carro').innerHTML = campoDoCarro(os.veiculo, false, true);

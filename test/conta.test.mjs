@@ -27,6 +27,14 @@ test('placa antiga leva traco, Mercosul nao', () => {
   assert.equal(c.formatarPlaca('ab'), 'AB');
 });
 
+test('consulta o Placa FIPE com placas antigas e Mercosul completas', () => {
+  assert.equal(c.linkConsultaPlaca('abc-1234'), 'https://placafipe.com/placa/ABC1234');
+  assert.equal(c.linkConsultaPlaca(' ABC1d23 '), 'https://placafipe.com/placa/ABC1D23');
+  for (const invalida of ['', 'ABC1', 'AB12C34', 'ABC12345', 'ABC/1234']) {
+    assert.equal(c.linkConsultaPlaca(invalida), null);
+  }
+});
+
 test('telefone e numero do WhatsApp', () => {
   assert.equal(c.formatarTelefone('12991957528'), '(12) 99195-7528');
   assert.equal(c.formatarTelefone('1239214044'), '(12) 3921-4044');
