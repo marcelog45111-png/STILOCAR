@@ -140,6 +140,11 @@ textarea.entrada { min-height: 96px; resize: vertical; }
 .erro-campo { font-size: 14px; color: var(--erro); animation: erro-entra 200ms var(--ease) both; }
 .erro-campo:empty { display: none; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dupla--placa { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+.campo-placa { display: flex; gap: 6px; }
+.campo-placa .entrada { min-width: 0; padding-inline: 8px; }
+.btn--buscar-placa { width: var(--toque); padding: 0; flex: none; border-radius: var(--r-md); }
+.btn--buscar-placa:hover { background: var(--bg); }
 .prefixo { position: relative; }
 .prefixo::before { content: "R$"; position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 15px; pointer-events: none; }
 .prefixo .entrada { padding-left: 42px; text-align: right; }

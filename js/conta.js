@@ -55,6 +55,12 @@ export function formatarPlaca(t) {
   return s.slice(0, 3) + '-' + s.slice(3);
 }
 
+export function linkConsultaPlaca(valor) {
+  const placa = String(valor ?? '').toUpperCase().replace(/[\s-]/g, '');
+  if (!/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(placa)) return null;
+  return `https://placafipe.com/placa/${placa}`;
+}
+
 export function formatarTelefone(t) {
   const d = String(t || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 11);
   if (d.length <= 2) return d;
