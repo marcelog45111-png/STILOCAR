@@ -279,6 +279,7 @@ textarea.entrada { min-height: 96px; resize: vertical; }
 .fv-mic:active { transform: scale(.95); }
 .fv-mic[aria-pressed="true"] { background: var(--erro); color: #fff; animation: fv-ouve 1.4s var(--ease) infinite; }
 @keyframes fv-ouve { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--erro) 40%, transparent); } 50% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--erro) 0%, transparent); } }
+.fv-mic[data-fase="ligando"], .fv-mic[data-fase="parando"] { background: var(--muted); color: var(--bg); animation: none; }
 @media (prefers-reduced-motion: reduce) { .fv-mic[aria-pressed="true"] { animation: none; } }
 .fv-estado { text-align: center; color: var(--muted); font-size: 15px; min-height: 22px; }
 .fv-texto { min-height: 88px; resize: vertical; font-size: 17px; line-height: 1.4; }

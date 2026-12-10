@@ -4,6 +4,7 @@
 // Sem virgula tambem serve: depois do preco comeca a proxima peca.
 import { normalizar } from './conta.js';
 import { sistemaDaPeca } from './sistemas.js';
+import { casarEm, radical } from './catalogo-pecas.js';
 
 const UNIDADES = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9,
   dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
@@ -16,6 +17,22 @@ const DINHEIRO = new Set(['reais', 'real', 'r$', 'conto', 'contos', 'pila', 'pil
 const ANTES_DO_NUMERO_DO_NOME = new Set(['aro', 'numero', 'n', 'no', 'medida', 'ano', 'modelo', 'serie']);
 const ENCHIMENTO = new Set(['e', 'mais', 'tambem', 'de', 'do', 'da', 'um', 'uma', 'o', 'a', 'com', 'por', 'sai', 'fica', 'ficou',
   'custa', 'custando', 'vai', 'valor', 'preco', 'no', 'na', 'que', 'ai', 'entao', 'tipo', 'reais', 'real', 'cada']);
+// Palavras que abrem o nome de uma peca: o mecanico fala a lista corrida, sem preco e sem pausa
+// ("filtro de ar um jogo de vela limpeza no corpo de injecao oleo de motor..."). Cada uma comeca outra peca,
+// a nao ser logo depois de "de", "do", "kit"... ("filtro de oleo", "kit embreagem" ficam inteiros).
+const ABRE = new Set(['filtro', 'jogo', 'par', 'conjunto', 'kit', 'limpeza', 'oleo', 'correia', 'rolamento', 'aditivo', 'bandeja',
+  'pastilha', 'disco', 'lona', 'amortecedor', 'mola', 'batente', 'coxim', 'bieleta', 'pivo', 'bucha', 'terminal', 'axial',
+  'cremalheira', 'vela', 'cabo', 'bobina', 'bico', 'bomba', 'junta', 'retentor', 'tensor', 'polia', 'valvula', 'sensor', 'sonda',
+  'mangueira', 'radiador', 'reservatorio', 'tampa', 'fluido', 'embreagem', 'plato', 'homocinetica', 'coifa', 'semieixo', 'cubo',
+  'pneu', 'alinhamento', 'balanceamento', 'geometria', 'bateria', 'alternador', 'lampada', 'palheta', 'farol', 'lanterna',
+  'silencioso', 'catalisador', 'escapamento', 'ponteira', 'higienizacao', 'carga', 'revisao', 'regulagem', 'diagnostico',
+  'scanner', 'lavagem', 'descarbonizacao', 'retrovisor', 'parachoque', 'pintura', 'funilaria', 'cilindro', 'tbi', 'injetor',
+  'compressor', 'condensador', 'termostatica', 'ventoinha', 'eletroventilador', 'trizeta', 'cruzeta', 'suporte', 'abracadeira']);
+const NAO_ABRE_DEPOIS = new Set(['de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'd', 'com', 'para', 'pra', 'pro', 'sem',
+  'kit', 'jogo', 'par', 'conjunto', 'bico', 'bomba', 'valvula', 'cilindro', 'limpeza', 'troca', 'trocar', 'reparo', 'regulagem',
+  'carga', 'higienizacao', 'revisao', 'cabo', 'tampa']);
+const abrePeca = (tok) => ABRE.has(tok) || ABRE.has(tok.replace(/es$/, '')) || ABRE.has(tok.replace(/s$/, ''));
+
 const VERBOS_DO_COMECO = new Set(['trocar', 'troca', 'colocar', 'coloca', 'por', 'botar', 'bota', 'poe', 'precisa', 'precisa de', 'vai', 'tem', 'mais', 'e', 'tambem', 'item']);
 
 // "trezentos e vinte" -> "320"; "mil e duzentos" -> "1200"; "dois mil" -> "2000"
@@ -70,11 +87,13 @@ function pedacos(texto) {
 
 const maiuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const SIGLAS = new Set(['pv', 'tbi', 'abs', 'egr', 'ecu', 'dpf', 'tps', 'map', 'maf', 'pcv', 'iac', 'atf', 'led', 'gnv', 'arla', 'ac']);
 function limparNome(palavras) {
   const p = [...palavras];
-  while (p.length && (VERBOS_DO_COMECO.has(p[0].n) || ENCHIMENTO.has(p[0].n))) p.shift();
+  // "troca de oleo" e o nome do servico; "troca a correia" e so o verbo
+  while (p.length && (VERBOS_DO_COMECO.has(p[0].n) || ENCHIMENTO.has(p[0].n)) && !(/^troca/.test(p[0].n) && p[1]?.n === 'de')) p.shift();
   while (p.length && ENCHIMENTO.has(p[p.length - 1].n)) p.pop();
-  return p.map((x) => x.o).join(' ');
+  return p.map((x) => (SIGLAS.has(x.n) || /^\d+w\d+$/.test(x.n) ? x.o.toUpperCase() : x.o)).join(' ');
 }
 
 /**
@@ -84,6 +103,7 @@ function limparNome(palavras) {
 export function lerFala(texto, precos = {}) {
   const toks = numerosPorExtenso(pedacos(texto));
   const t = toks.map((x) => x.n);
+  const rads = t.map((x) => radical(x.replace(/[^a-z0-9$|]+/g, '')));
   const itens = [];
   const resultado = { itens };
   let atual = { nome: [], qtd: null, unit: null, total: null, porCada: false };
@@ -134,7 +154,22 @@ export function lerFala(texto, precos = {}) {
       if (DINHEIRO.has(tok) || tok === 'cada' || tok === 'x') continue;
       // a peca anterior (ou a mao de obra) ja tem preco: palavra nova comeca outra peca
       if (atual.total != null || atual.unit != null) fechar();
+      // lista corrida sem preco: uma peca do catalogo (o nome mais longo) ou uma palavra que abre peca comeca outra
+      const doCatalogo = campo ? null : casarEm(rads, i);
+      if (!campo && (doCatalogo || abrePeca(tok)) && !NAO_ABRE_DEPOIS.has(ant) && limparNome(atual.nome)) fechar();
+      if (doCatalogo) {
+        for (let k = 0; k < doCatalogo.tamanho; k++) atual.nome.push(toks[i + k]);
+        i += doCatalogo.tamanho - 1;
+        continue;
+      }
       atual.nome.push(toks[i]);
+      continue;
+    }
+    // "filtro de ar um jogo de vela": numero pequeno antes de uma peca e a quantidade dela, nao o preco da anterior
+    if (!campo && Number.isInteger(n) && n >= 1 && n <= 20 && prox && !QUANTIDADE.has(prox) && (abrePeca(prox) || casarEm(rads, i + 1)) && !ANTES_DO_NUMERO_DO_NOME.has(ant)) {
+      if (limparNome(atual.nome) || atual.total != null || atual.unit != null) fechar();
+      else atual.nome = [];
+      atual.qtd = n;
       continue;
     }
     if (ANTES_DO_NUMERO_DO_NOME.has(ant)) { atual.nome.push(toks[i]); continue; }
@@ -166,4 +201,28 @@ export function lerFala(texto, precos = {}) {
   }
   fechar();
   return resultado;
+}
+
+// O texto de uma escuta a partir dos pedacos que o reconhecimento manda, na ordem.
+// Alguns aparelhos (Chrome do Android, Safari do iPhone) mandam cada pedaco com a frase inteira de novo:
+// "correia", "correia dentada", "correia dentada 320". Aqui o pedaco que repete o anterior troca o anterior.
+export function juntarPedacos(pedacos) {
+  const saida = [];
+  const igual = (s) => normalizar(s).replace(/[^a-z0-9$]+/g, ' ').trim();
+  for (const bruto of pedacos) {
+    const p = String(bruto || '').trim();
+    if (!p) continue;
+    const ultimo = saida[saida.length - 1];
+    if (ultimo != null) {
+      const a = igual(ultimo);
+      const b = igual(p);
+      if (b === a || a.startsWith(b + ' ') ) continue;      // repetiu (ou mandou um pedaco do que ja veio)
+      if (b.startsWith(a + ' ') || b.startsWith(a)) { saida[saida.length - 1] = p; continue; } // veio a frase acumulada
+      // o acumulado de tudo: o pedaco novo comeca com o texto inteiro ate aqui
+      const tudo = igual(saida.join(' '));
+      if (tudo && b.startsWith(tudo)) { saida.length = 0; saida.push(p); continue; }
+    }
+    saida.push(p);
+  }
+  return saida.join(' ');
 }

@@ -2,6 +2,7 @@
 // A ordem das regras importa: a mais especifica vem antes ("disco de embreagem" e cambio, nao freio;
 // "amortecedor da tampa" e lataria, nao suspensao; "bomba de oleo" e motor, nao oleo e filtros).
 import { normalizar } from './conta.js';
+import { sistemaPeloCatalogo } from './catalogo-pecas.js';
 
 export const SISTEMAS = [
   { id: 'motor', nome: 'Motor', curto: 'do motor' },
@@ -30,7 +31,7 @@ const REGRAS = [
   ['freios', /freio|pastilha|\bdisco|\blona|tambor|cilindro (de roda|mestre)|sapata|\babs\b|servo ?freio|hidrovacuo|pinca|flexivel de freio/],
   ['arrefecimento', /bomba d.?agua|radiador|aditivo|arrefecimento|termostat|reservatorio|ventoinha|eletroventilador|mangueira|sensor de temperatura|tampa do (radiador|reservatorio)|intercooler/],
   ['direcao', /direcao|terminal(?! (de |da )?bateria)|axial|cremalheira|barra de direcao|setor de direcao|caixa de direcao|bomba hidraulica/],
-  ['motor', /bomba de oleo|retentor|junta do cabecote|correia|kit (de )?(correia|distribuicao)|distribuicao|pescador|carter/],
+  ['motor', /rolamento (pv|do tensor|tensor|da correia|esticador)|bomba de oleo|retentor|junta do cabecote|correia|kit (de )?(correia|distribuicao)|distribuicao|pescador|carter/],
   ['escapamento', /escapamento|escape|silencioso|catalisador|sonda|lambda|abafador|ponteira|coletor de escape/],
   ['eletrica', /bateria|alternador|velocimetro|motor de (arranque|partida)|arranque|lampada|farol|lanterna|pisca|fusivel|\brele\b|chicote|interruptor|chave de seta|buzina|vidro eletrico|maquina de vidro|trava eletrica|modulo|central|painel|eletric|limpador|palheta|regulador de voltagem|sensor|scanner|diagnostico|instalacao/],
   ['oleo', /\boleo\b|filtro|lubrifica|graxa|fluido|5w|10w|15w|20w/],
@@ -47,6 +48,9 @@ export function sistemaDaPeca(descricao, precos = null) {
   if (!n) return null;
   const aprendido = precos?.[normalizar(descricao)]?.sistema;
   if (aprendido && POR_ID[aprendido]) return aprendido;
+  // primeiro o catalogo de pecas (o nome mais longo vence), depois as regras por palavra
+  const doCatalogo = sistemaPeloCatalogo(descricao);
+  if (doCatalogo) return doCatalogo;
   for (const [id, re] of REGRAS) if (re.test(n)) return id;
   return 'outros';
 }

@@ -70,7 +70,7 @@ test('numero falado por extenso, quantidade na frente e centavos', () => {
   const r = lerFala('duas pastilhas de freio trezentos e vinte, 4 litros de óleo 5w30 42,90 cada, um pneu aro 14 R$ 1.200,00');
   assert.deepEqual(curto(r), [
     ['Pastilhas de freio', 2, 320, 'freios'],
-    ['Óleo 5w30', 4, 171.6, 'oleo'],
+    ['Óleo 5W30', 4, 171.6, 'oleo'],
     ['Pneu aro 14', 1, 1200, 'rodas'],
   ]);
 });
@@ -93,4 +93,61 @@ test('outros jeitos de falar', () => {
   assert.deepEqual(curto(r), [['Alinhamento', 1, 80, 'rodas']]);
   assert.deepEqual(curto(lerFala('kit embreagem')), [['Kit embreagem', 1, 0, 'transmissao']]);
   assert.deepEqual(lerFala('').itens, []);
+});
+
+test('pedacos da escuta: comum, repetidos e acumulados', async () => {
+  const { juntarPedacos } = await import('../js/fala.js');
+  // Chrome do computador: cada frase vem uma vez
+  assert.equal(juntarPedacos(['correia dentada 320', ' jogo de velas 4 por 45']), 'correia dentada 320 jogo de velas 4 por 45');
+  // Android/iPhone: cada pedaco traz o anterior
+  assert.equal(juntarPedacos(['correia', 'correia dentada', 'correia dentada 320', 'correia dentada 320 jogo de velas']), 'correia dentada 320 jogo de velas');
+  // acumulado depois de duas frases separadas
+  assert.equal(juntarPedacos(['correia dentada 320', 'jogo de velas', 'correia dentada 320 jogo de velas 4 por 45']), 'correia dentada 320 jogo de velas 4 por 45');
+  // repetido igual e vazio
+  assert.equal(juntarPedacos(['Pastilha de freio 180', 'pastilha de freio 180', '', 'mão de obra 600']), 'Pastilha de freio 180 mão de obra 600');
+  // palavra que so comeca igual nao e repeticao
+  assert.equal(juntarPedacos(['óleo', 'óleo do câmbio 60']), 'óleo do câmbio 60');
+  assert.equal(juntarPedacos(['filtro de ar 35', 'filtro de óleo 28']), 'filtro de ar 35 filtro de óleo 28');
+});
+
+test('lista corrida sem preco e sem pausa, como o mecanico fala', () => {
+  const r = lerFala('filtro de ar um jogo de vela limpeza no corpo de injeção óleo de motor filtro de óleo correia dentada rolamento PV aditivo bandejas e');
+  assert.deepEqual(r.itens.map((i) => [i.descricao, i.qtd, i.sistema]), [
+    ['Filtro de ar', 1, 'oleo'],
+    ['Jogo de vela', 1, 'motor'],
+    ['Limpeza no corpo de injeção', 1, 'motor'],
+    ['Óleo de motor', 1, 'oleo'],
+    ['Filtro de óleo', 1, 'oleo'],
+    ['Correia dentada', 1, 'motor'],
+    ['Rolamento PV', 1, 'motor'],
+    ['Aditivo', 1, 'arrefecimento'],
+    ['Bandejas', 1, 'suspensao'],
+  ]);
+  assert.ok(r.itens.every((i) => i.semPreco));
+  // e misturado com preco
+  const m = lerFala('kit embreagem 850 dois amortecedor dianteiro 380 cada disco de freio pastilha 180 bomba de óleo');
+  assert.deepEqual(m.itens.map((i) => [i.descricao, i.qtd, i.valor]), [
+    ['Kit embreagem', 1, 850], ['Amortecedor dianteiro', 2, 760], ['Disco de freio', 1, 0], ['Pastilha', 1, 180], ['Bomba de óleo', 1, 0],
+  ]);
+});
+
+test('catalogo: falas longas de oficina separadas e no grupo certo', async () => {
+  const { TAMANHO_DO_CATALOGO, sistemaPeloCatalogo } = await import('../js/catalogo-pecas.js');
+  assert.ok(TAMANHO_DO_CATALOGO > 700);
+  const casos = {
+    'kit embreagem atuador da embreagem óleo do câmbio coxim do câmbio homocinética coifa':
+      [['Kit embreagem', 'transmissao'], ['Atuador da embreagem', 'transmissao'], ['Óleo do câmbio', 'transmissao'], ['Coxim do câmbio', 'transmissao'], ['Homocinética', 'transmissao'], ['Coifa', 'transmissao']],
+    'bomba d água válvula termostática mangueira superior reservatório de expansão':
+      [['Bomba d água', 'arrefecimento'], ['Válvula termostática', 'arrefecimento'], ['Mangueira superior', 'arrefecimento'], ['Reservatório de expansão', 'arrefecimento']],
+    'amortecedor dianteiro bieleta pivô bucha da bandeja terminal de direção barra axial rolamento de roda':
+      [['Amortecedor dianteiro', 'suspensao'], ['Bieleta', 'suspensao'], ['Pivô', 'suspensao'], ['Bucha da bandeja', 'suspensao'], ['Terminal de direção', 'direcao'], ['Barra axial', 'direcao'], ['Rolamento de roda', 'suspensao']],
+    'troca de óleo e filtro bico injetor tbi':
+      [['Troca de óleo e filtro', 'oleo'], ['Bico injetor', 'motor'], ['TBI', 'motor']],
+  };
+  for (const [fala, esperado] of Object.entries(casos)) assert.deepEqual(lerFala(fala).itens.map((i) => [i.descricao, i.sistema]), esperado, fala);
+  // o nome mais longo vence
+  assert.equal(sistemaPeloCatalogo('Amortecedor da tampa traseira'), 'carroceria');
+  assert.equal(sistemaPeloCatalogo('Rolamento PV'), 'motor');
+  assert.equal(sistemaPeloCatalogo('Terminal da bateria'), 'eletrica');
+  assert.equal(sistemaPeloCatalogo('Faróis'), 'eletrica');
 });

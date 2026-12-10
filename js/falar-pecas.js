@@ -1,6 +1,6 @@
 // Folha de falar as pecas: o mecanico fala (ou dita pelo teclado) e ve as pecas ja separadas por parte do carro.
 // falarPecas({ precos }) devolve { itens, maoDeObra?, desconto? } para por no orcamento, ou null.
-import { lerFala } from './fala.js';
+import { lerFala, juntarPedacos } from './fala.js';
 import { POR_ID, nomeDoSistema } from './sistemas.js';
 import { dinheiro } from './conta.js';
 import { esc } from './ui.js';
@@ -70,67 +70,135 @@ export function falarPecas({ precos = {} } = {}) {
   atualizar();
   texto.addEventListener('input', atualizar);
 
-  // microfone do navegador: continua ouvindo ate a pessoa tocar de novo (o iPhone para sozinho no silencio)
+  // Microfone do navegador. Estados: parado -> ligando -> ouvindo -> parando -> parado.
+  // So diz "pode falar" quando o microfone ligou de verdade (antes disso as palavras se perdem).
+  // O celular para sozinho no silencio: liga de novo enquanto a pessoa nao tocar em Parar.
   let rec = null;
-  let ouvindo = false;
-  let base = '';
+  let fase = 'parado';
+  let base = '';          // o texto de antes desta escuta
+  let pedacos = [];       // frases fechadas desta escuta (de todas as voltas)
+  let daVolta = [];       // frases fechadas da volta atual do reconhecimento
+  let provisorio = '';    // a frase que ainda esta sendo ouvida
   let aviso = '';
-  const juntar = (...p) => p.map((s) => s.trim()).filter(Boolean).join(' ');
+  let voltasCurtas = 0;
+  let silencios = 0;
+  let inicioDaVolta = 0;
+  let relogioParar = null;
+  const juntar = (...p) => p.map((x) => String(x || '').trim()).filter(Boolean).join(' ');
+  const textoDaEscuta = () => juntarPedacos([...pedacos, ...daVolta, provisorio]);
   const mostrarMic = () => {
-    if (!mic) return;
-    mic.setAttribute('aria-pressed', String(ouvindo));
-    mic.innerHTML = ouvindo ? `${PARAR}<span>Parar</span>` : `${MICROFONE}<span>${texto.value.trim() ? 'Falar mais' : 'Toque e fale'}</span>`;
-    estado.textContent = aviso || (ouvindo ? 'Ouvindo… fale a peça e o preço.' : (texto.value.trim() ? 'Confira abaixo. Dá para corrigir no texto.' : 'Fale a peça e o preço, uma atrás da outra.'));
+    if (!mic) { if (aviso) estado.textContent = aviso; return; }
+    const ligado = fase === 'ouvindo' || fase === 'ligando';
+    mic.setAttribute('aria-pressed', String(ligado));
+    mic.dataset.fase = fase;
+    mic.innerHTML = fase === 'ligando' ? `${MICROFONE}<span>Ligando…</span>`
+      : fase === 'ouvindo' ? `${PARAR}<span>Parar</span>`
+      : fase === 'parando' ? `${MICROFONE}<span>Fechando…</span>`
+      : `${MICROFONE}<span>${texto.value.trim() ? 'Falar mais' : 'Toque e fale'}</span>`;
+    estado.textContent = aviso || (fase === 'ligando' ? 'Ligando o microfone… espere um instante.'
+      : fase === 'ouvindo' ? 'Pode falar: a peça e o preço, uma atrás da outra.'
+      : fase === 'parando' ? 'Terminando de ouvir…'
+      : texto.value.trim() ? 'Confira abaixo. Dá para corrigir no texto.' : 'Toque no microfone e fale a peça e o preço.');
   };
-  const parar = () => { ouvindo = false; try { rec?.stop(); } catch {} mostrarMic(); };
-  const ouvir = () => {
-    if (!Reconhecer) return;
-    aviso = '';
-    rec = new Reconhecer();
-    rec.lang = 'pt-BR';
-    rec.continuous = true;
-    rec.interimResults = true;
-    base = texto.value;
-    let finais = '';
-    rec.onresult = (e) => {
-      let provisorio = '';
-      finais = '';
-      for (let i = 0; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finais = juntar(finais, r[0].transcript);
-        else provisorio = juntar(provisorio, r[0].transcript);
-      }
-      texto.value = juntar(base, finais, provisorio);
-      atualizar();
-    };
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        ouvindo = false;
-        mic?.remove();
-        mic = null;
-        estado.textContent = 'O navegador não deixou usar o microfone. Toque no campo e use o microfone do teclado.';
-        texto.focus();
-      } else if (e.error === 'no-speech') {
-        // so silencio: continua
-      } else {
-        aviso = 'Não deu para ouvir agora. Toque de novo ou use o microfone do teclado.';
-        ouvindo = false;
-      }
-    };
-    rec.onend = () => {
-      base = juntar(base, finais);
-      texto.value = base;
-      atualizar();
-      if (ouvindo) { try { rec.start(); return; } catch {} ouvindo = false; }
-      mostrarMic();
-    };
-    try { rec.start(); ouvindo = true; } catch { ouvindo = false; }
+  const escrever = () => { texto.value = juntar(base, textoDaEscuta()); atualizar(); };
+  const fecharEscuta = () => {
+    clearTimeout(relogioParar);
+    pedacos.push(...daVolta);
+    if (provisorio) pedacos.push(provisorio); // a ultima frase que ainda nao tinha fechado nao se perde
+    daVolta = []; provisorio = '';
+    escrever();
+    base = texto.value; pedacos = [];
+    fase = 'parado'; rec = null;
     mostrarMic();
   };
+  const novaVolta = () => {
+    const r = new Reconhecer();
+    r.lang = 'pt-BR';
+    r.continuous = true;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
+    r.onstart = () => { if (rec === r && fase === 'ligando') { fase = 'ouvindo'; mostrarMic(); } };
+    r.onaudiostart = r.onstart;
+    r.onresult = (e) => {
+      if (rec !== r) return;
+      const fechadas = [];
+      let agora = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const t = e.results[i][0]?.transcript || '';
+        if (e.results[i].isFinal) fechadas.push(t); else agora = juntar(agora, t);
+      }
+      daVolta = fechadas;
+      provisorio = agora;
+      silencios = 0;
+      if (fase === 'ligando') { fase = 'ouvindo'; mostrarMic(); }
+      escrever();
+    };
+    r.onerror = (e) => {
+      if (rec !== r) return;
+      if (e.error === 'no-speech') { silencios++; return; } // silencio: o onend liga de novo (ate 2 vezes)
+      if (e.error === 'aborted') return; // parada nossa: o onend resolve
+      if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && fase === 'ligando' && !pedacos.length && !base.trim()) {
+        // nunca ligou: o navegador nao deixa usar o microfone
+        mic?.remove(); mic = null;
+        aviso = 'O navegador não deixou usar o microfone. Toque no campo e use o microfone do teclado.';
+        fase = 'parado';
+        mostrarMic();
+        texto.focus();
+        return;
+      }
+      aviso = e.error === 'network' ? 'Sem internet para ouvir agora. Use o microfone do teclado no campo.'
+        : 'O microfone parou. Toque nele de novo para continuar.';
+      fase = 'parando';
+    };
+    r.onend = () => {
+      if (rec !== r) return;
+      pedacos.push(...daVolta);
+      if (provisorio) pedacos.push(provisorio);
+      daVolta = []; provisorio = '';
+      escrever();
+      if (fase === 'ouvindo' || fase === 'ligando') {
+        // parou sozinho (silencio): liga de novo, a nao ser que fique parando logo em seguida
+        voltasCurtas = Date.now() - inicioDaVolta < 1500 ? voltasCurtas + 1 : 0;
+        if (silencios >= 2) aviso = 'Parei porque ficou em silêncio. Toque no microfone para falar de novo.';
+        else if (voltasCurtas < 3) {
+          setTimeout(() => {
+            if (rec !== r || (fase !== 'ouvindo' && fase !== 'ligando')) return;
+            try { rec = novaVolta(); inicioDaVolta = Date.now(); rec.start(); } catch { fecharEscuta(); }
+          }, 200);
+          return;
+        }
+        else aviso = 'O microfone parou. Toque nele de novo para continuar.';
+      }
+      fecharEscuta();
+    };
+    return r;
+  };
+  const ouvir = () => {
+    if (!Reconhecer || fase !== 'parado') return;
+    aviso = '';
+    base = texto.value;
+    pedacos = []; daVolta = []; provisorio = '';
+    voltasCurtas = 0;
+    silencios = 0;
+    fase = 'ligando';
+    mostrarMic();
+    try { rec = novaVolta(); inicioDaVolta = Date.now(); rec.start(); }
+    catch { aviso = 'Não deu para ligar o microfone. Toque de novo.'; fase = 'parado'; rec = null; mostrarMic(); }
+  };
+  const parar = () => {
+    if (fase === 'parado' || fase === 'parando') return;
+    fase = 'parando';
+    mostrarMic();
+    try { rec?.stop(); } catch {}
+    // se o navegador nao avisar que parou, fecha assim mesmo com o que ja ouviu
+    relogioParar = setTimeout(() => { try { rec?.abort(); } catch {} fecharEscuta(); }, 1800);
+  };
+  mostrarMic();
 
   return new Promise((resolver) => {
     const terminar = (valor) => {
-      parar();
+      if (rec) { const r = rec; rec = null; fase = 'parado'; try { r.abort(); } catch {} }
+      clearTimeout(relogioParar);
       dlg.classList.add('saindo');
       setTimeout(() => { dlg.close(); dlg.remove(); resolver(valor); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200);
     };
@@ -139,10 +207,10 @@ export function falarPecas({ precos = {} } = {}) {
       const b = e.target.closest('[data-fv]');
       if (!b) { if (e.target === dlg) terminar(null); return; }
       if (b.dataset.fv === 'fechar') terminar(null);
-      else if (b.dataset.fv === 'mic') { if (ouvindo) parar(); else ouvir(); }
-      else if (b.dataset.fv === 'por') { atualizar(); terminar(lido); }
+      else if (b.dataset.fv === 'mic') { if (fase === 'parado') ouvir(); else parar(); }
+      else if (b.dataset.fv === 'por') { if (fase !== 'parado') { pedacos.push(...daVolta); if (provisorio) pedacos.push(provisorio); daVolta = []; provisorio = ''; escrever(); } terminar(lido); }
     });
-    if (mic) ouvir();
-    else texto.focus();
+    // nao liga sozinho: o primeiro toque no microfone e para falar (antes ele ja abria ouvindo e o toque desligava)
+    if (!mic) texto.focus();
   });
 }
