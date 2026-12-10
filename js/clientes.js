@@ -1,5 +1,6 @@
 // Clientes da oficina: CPF, busca e o cadastro que se monta sozinho a cada orcamento. Puro.
 import { normalizar, formatarPlaca } from './conta.js';
+import { uuid } from './seguro.js';
 
 const digitos = (t) => String(t || '').replace(/\D/g, '');
 
@@ -26,7 +27,7 @@ const mesmoTelefone = (a, b) => digitos(a).length >= 10 && digitos(a).slice(-9) 
 const placaLimpa = (p) => normalizar(p).replace(/[^a-z0-9]/g, '');
 
 export function novoCliente(agora = new Date()) {
-  return { id: crypto.randomUUID(), nome: '', telefone: '', cpf: '', carros: [], criadoEm: agora.toISOString(), alteradoEm: agora.toISOString() };
+  return { id: uuid(), nome: '', telefone: '', cpf: '', carros: [], criadoEm: agora.toISOString(), alteradoEm: agora.toISOString() };
 }
 
 // Qual cliente ja cadastrado e o desta OS: pelo id, pelo CPF, pelo telefone, pela placa

@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
 import { gzipSync } from 'node:zlib';
-import { consultarPlaca } from './placa.mjs';
+import { consultarPlaca, aquecer } from './placa.mjs';
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const porta = Number(process.argv[2]) || 8640;
@@ -40,13 +40,21 @@ createServer(async (req, res) => {
   const caminho = decodeURIComponent(url.pathname).replace(/^\/+/, '');
 
   // API: consulta placa em segundo plano (scraper placafipe.com)
+  if (caminho === 'api/placa/aquecer') {
+    aquecer().catch(() => {});
+    return json(req, res, 200, { ok: true });
+  }
   if (caminho.startsWith('api/placa/')) {
     const placa = caminho.slice('api/placa/'.length).replace(/[^a-zA-Z0-9]/g, '');
+    const t = Date.now();
     try {
       const dados = await consultarPlaca(placa);
+      console.log(`placa ${placa}: ${dados ? `${dados.marca} ${dados.modeloBase} ${dados.ano ?? ''}` : 'não encontrada'} em ${Date.now() - t} ms`);
+      if (!dados) return json(req, res, 404, { ok: false, naoEncontrada: true, erro: 'O Placa FIPE não tem essa placa. Confira as letras e os números.' });
       return json(req, res, 200, { ok: true, dados });
     } catch (e) {
-      return json(req, res, 400, { ok: false, erro: e.message || 'Não foi possível consultar a placa.' });
+      console.log(`placa ${placa}: erro em ${Date.now() - t} ms: ${e.message}`);
+      return json(req, res, 502, { ok: false, erro: e.message || 'Não foi possível consultar a placa.' });
     }
   }
 

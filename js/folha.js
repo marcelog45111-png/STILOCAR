@@ -1,13 +1,11 @@
 // A folha da OS no formato do bloco de papel da oficina, e a prova da assinatura.
 import * as c from './conta.js';
 import { marcaSvg, nomeDaLogo } from './logo.js';
+import { sha256Hex } from './seguro.js';
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
-export async function sha256(texto) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-}
+export const sha256 = sha256Hex;
 
 function quando(iso) {
   return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'long', timeStyle: 'short' });

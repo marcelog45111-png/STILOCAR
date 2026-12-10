@@ -1,4 +1,4 @@
-﻿// App do mecanico: inicio, orcamento/OS, folha (imprimir/PDF) e ajustes.
+// App do mecanico: inicio, orcamento/OS, folha (imprimir/PDF) e ajustes.
 import { banco } from './dados.js';
 import * as c from './conta.js';
 import { folhaHtml, provaHtml } from './folha.js';
@@ -7,6 +7,7 @@ import motion from '../assets/motion/motion.js';
 import { escolherCarro } from './escolher-carro.js';
 import { nomeDoCarro, restoDaVersao } from './carros.js';
 import { formatarCpf, cpfValido, buscarClientes, clientePorPlaca, historicoDoCliente, novoCliente } from './clientes.js';
+import { limparPlaca, placaValida, linkPlacaFipe } from './placa.js';
 
 const app = document.getElementById('app');
 const html = document.documentElement;
@@ -285,7 +286,7 @@ async function telaOS(id) {
           <div class="campo">
             <label for="placa">Placa</label>
             <div class="entrada-acao">
-              <input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" aria-describedby="dica-placa" ${ro}>
+              <input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-describedby="dica-placa" ${ro}>
               ${travado ? '' : `<button type="button" class="btn btn--icone btn--dentro" id="buscar-placa" data-acao="buscar-placa" aria-label="Buscar dados pela placa" title="Buscar dados pela placa">${ICONE.lupa}</button>`}
             </div>
           </div>
@@ -294,7 +295,7 @@ async function telaOS(id) {
             <input class="entrada num" id="km" data-campo="veiculo.km" data-formato="km" inputmode="numeric" value="${esc(os.veiculo.km)}" placeholder="84.571" ${ro}>
           </div>
         </div>
-        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Digite a placa e toque na lupa para puxar os dados. Placa que já veio aqui também preenche o resto.'}</p>
+        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Digite a placa: o carro aparece sozinho. Placa que já veio aqui traz o cliente também.'}</p>
         <div class="campo" id="campo-carro">${campoDoCarro(os.veiculo, travado)}</div>
         <div class="campo">
           <label for="cliente">Cliente</label>
@@ -406,6 +407,7 @@ async function telaOS(id) {
   atualizarTotais();
   passos();
   ligarOS();
+  if (!travado) aquecerPlaca();
 }
 
 function formatar(campo, valor) {
@@ -447,7 +449,8 @@ function ligarOS() {
         if (os.clienteId) { os.clienteId = null; document.getElementById('cliente-ligado').innerHTML = ''; }
         mostrarClientes(t.value);
       }
-      if (t.dataset.campo === 'veiculo.placa') tentarPlaca();
+      if (t.dataset.campo === 'veiculo.placa') { tentarPlaca(); placaMudou(); }
+      if (t.dataset.campo === 'veiculo.modelo') delete os.veiculo.dePlaca;
       if (['maoDeObra', 'desconto'].includes(t.dataset.campo)) atualizarTotais();
       agendarSalvar();
       return;
@@ -489,6 +492,7 @@ function ligarOS() {
 
   function aoTeclar(e) {
     const t = e.target;
+    if (t.id === 'placa' && e.key === 'Enter' && !t.readOnly && !e.isComposing) { e.preventDefault(); if (!e.repeat) buscarPlaca(); return; }
     if (t.id === 'cliente') { tecladoDoCombo(e, 'sug-cliente', (li) => escolherCliente(li.dataset.cli)); return; }
     if (t.dataset.k !== 'descricao') return;
     const lista = document.getElementById(`sug-${t.dataset.item}`);
@@ -655,6 +659,7 @@ async function abrirEscolhaDoCarro() {
 function usarCarro(k) {
   const { os } = atual;
   for (const campo of ['marca', 'modeloBase', 'versao', 'ano']) os.veiculo[campo] = k[campo] ?? '';
+  delete os.veiculo.dePlaca; // escolhido a mao: a placa nao passa por cima
   os.veiculo.modelo = k.marca ? nomeDoCarro(k) : (k.modelo || '');
   if (k.placa) { os.veiculo.placa = k.placa; document.getElementById('placa').value = k.placa; }
   document.getElementById('campo-carro').innerHTML = campoDoCarro(os.veiculo, false);
@@ -676,94 +681,167 @@ function tentarPlaca() {
 }
 
 
+// ================= PLACA =================
+// A consulta mora no servidor do PC da oficina (ferramentas/servir.mjs): o Placa FIPE recusa pedido
+// direto do celular. Aberto pelo GitHub Pages (sem esse servidor), a lupa abre o Placa FIPE no Safari.
 const VALIDADE_PLACA = 60 * 24 * 60 * 60 * 1000; // 60 dias
+const CHAVE_SEM_SERVIDOR = 'stilocar:placa:semServidor';
+let temServidorDePlaca = !/\.github\.io$/i.test(location.hostname) && sessionStorage.getItem(CHAVE_SEM_SERVIDOR) !== '1';
+let aquecido = false;
+let buscaAutomatica = null;
+const consultas = new Map(); // placa -> Promise: toque duplo e busca automatica viram uma consulta so
 
-// Guarda a consulta no próprio celular: placa repetida não gasta internet.
-function lerCachePlaca(chave) {
+// Guarda a consulta no proprio celular: placa repetida nao gasta internet nem espera.
+function lerCachePlaca(p) {
   try {
-    const bruto = localStorage.getItem(chave);
-    if (!bruto) return null;
-    const { quando, dados } = JSON.parse(bruto);
-    if (!quando || !dados || Date.now() - quando > VALIDADE_PLACA) { localStorage.removeItem(chave); return null; }
-    return dados;
-  } catch { return null; }
+    const { quando, dados } = JSON.parse(localStorage.getItem(`stilocar:placa:${p}`)) || {};
+    if (quando && dados && Date.now() - quando <= VALIDADE_PLACA) return dados;
+  } catch { /* nada guardado */ }
+  return null;
+}
+function gravarCachePlaca(p, dados) {
+  try { localStorage.setItem(`stilocar:placa:${p}`, JSON.stringify({ quando: Date.now(), dados })); } catch { /* sem espaco */ }
 }
 
-function gravarCachePlaca(chave, dados) {
-  try { localStorage.setItem(chave, JSON.stringify({ quando: Date.now(), dados })); } catch { /* sem espaço */ }
+function semServidor() {
+  temServidorDePlaca = false;
+  try { sessionStorage.setItem(CHAVE_SEM_SERVIDOR, '1'); } catch { /* ok */ }
 }
 
-// Consulta a placa em segundo plano (scraper placafipe.com via servidor local)
-// e preenche os dados do veículo automaticamente.
-async function buscarPlaca() {
-  const { os, clientes } = atual || {};
+// O Chrome do PC passa pela verificacao do site antes da primeira placa
+function aquecerPlaca() {
+  if (aquecido || !temServidorDePlaca) return;
+  aquecido = true;
+  fetch('api/placa/aquecer', { cache: 'no-store' }).then((r) => {
+    if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) semServidor();
+  }).catch(() => {});
+}
+
+function consultarServidor(p) {
+  if (consultas.has(p)) return consultas.get(p);
+  const ctrl = new AbortController();
+  const limite = setTimeout(() => ctrl.abort(), 30000);
+  const pedido = fetch(`api/placa/${p}`, { cache: 'no-store', signal: ctrl.signal })
+    .then(async (r) => {
+      const json = /json/.test(r.headers.get('content-type') || '');
+      if (!json) { semServidor(); throw Object.assign(new Error('sem servidor'), { semServidor: true }); }
+      const corpo = await r.json().catch(() => ({}));
+      if (corpo.naoEncontrada) throw Object.assign(new Error(corpo.erro), { naoEncontrada: true });
+      if (!r.ok || !corpo.ok || !corpo.dados) throw new Error(corpo.erro || 'Não deu para consultar a placa.');
+      gravarCachePlaca(p, corpo.dados);
+      return corpo.dados;
+    })
+    .catch((e) => {
+      if (e.name === 'AbortError') throw new Error('O Placa FIPE demorou demais. Tente de novo.');
+      if (e instanceof TypeError) throw Object.assign(new Error('O PC da oficina não respondeu. Ele está ligado com o Stilo Car aberto?'), { semRede: true });
+      throw e;
+    })
+    .finally(() => { clearTimeout(limite); consultas.delete(p); });
+  consultas.set(p, pedido);
+  return pedido;
+}
+
+function dicaComLink(p, frase) {
+  const dica = document.getElementById('dica-placa');
+  const url = linkPlacaFipe(p);
+  if (dica) dica.innerHTML = `${esc(frase)} ${url ? `<a href="${url}" target="_blank" rel="noopener">Abrir no Placa FIPE</a>` : ''}`;
+}
+
+// Poe na OS o que veio da placa. O carro escolhido a mao fica; o que veio de outra placa e trocado.
+function preencherPelaPlaca(d, p) {
+  const { os, clientes } = atual;
+  const v = os.veiculo;
+  const doUsuario = !!v.modelo?.trim() && !v.dePlaca; // escolhido a mao (ou do cadastro do cliente)
+  if (doUsuario) {
+    if (!v.cor && d.cor) v.cor = d.cor;
+    if (!v.combustivel && d.combustivel) v.combustivel = d.combustivel;
+  } else {
+    v.marca = d.marca || '';
+    v.modeloBase = d.modeloBase || '';
+    v.ano = d.ano || null;
+    v.versao = d.versao || '';
+    v.modelo = v.marca ? nomeDoCarro(v) : (d.modeloDoDocumento || '');
+    v.cor = d.cor || '';
+    v.combustivel = d.combustivel || '';
+    v.dePlaca = p;
+  }
+  v.municipio = d.municipio || v.municipio || '';
+  v.uf = d.uf || v.uf || '';
+  const campo = document.getElementById('campo-carro');
+  campo.innerHTML = campoDoCarro(v, false);
+  campo.classList.add('revela');
+  agendarSalvar();
+
+  const achado = clientePorPlaca(clientes, v.placa);
+  if (achado && !os.cliente.nome.trim()) preencherCliente(achado.cliente);
+  const dica = document.getElementById('dica-placa');
+  if (dica) dica.textContent = [d.cor, d.combustivel, d.municipio && d.uf ? `${d.municipio}/${d.uf}` : ''].filter(Boolean).join(' · ') || 'Dados puxados pela placa.';
+  return doUsuario;
+}
+
+/**
+ * auto = a placa acabou de ficar completa (sem toque). Nesse caso nao abre outra aba e nao incomoda com erro.
+ * A lupa sem servidor abre o Placa FIPE direto no toque: depois de um await o Safari bloqueia a aba nova.
+ */
+async function buscarPlaca({ auto = false } = {}) {
+  const { os } = atual || {};
   if (!os || os.assinatura) return;
-  const placa = String(os.veiculo.placa || '').trim();
-  const limpa = placa.replace(/[^A-Za-z0-9]/g, '');
-  if (limpa.length < 7) { recado('Digite a placa completa primeiro.'); document.getElementById('placa')?.focus(); return; }
+  const p = limparPlaca(os.veiculo.placa);
+  if (!placaValida(p)) {
+    if (!auto) { recado('Digite a placa completa, como ABC1234 ou ABC1D23.'); document.getElementById('placa')?.focus(); }
+    return;
+  }
+  const guardada = lerCachePlaca(p);
+  if (guardada) {
+    const manteve = preencherPelaPlaca(guardada, p);
+    if (!auto || !manteve) recado(`${guardada.marca} ${guardada.modeloBase} ${guardada.ano ?? ''}`.trim(), 2600);
+    return;
+  }
+  if (!temServidorDePlaca) {
+    if (auto) { dicaComLink(p, 'A busca automática só funciona com o app aberto pelo PC da oficina.'); return; }
+    window.open(linkPlacaFipe(p), '_blank', 'noopener');
+    dicaComLink(p, 'Abri o Placa FIPE. Volte aqui e escolha o carro.');
+    return;
+  }
 
   const botao = document.getElementById('buscar-placa');
   const dica = document.getElementById('dica-placa');
-  if (botao) { botao.disabled = true; botao.classList.add('girando'); botao.setAttribute('aria-busy', 'true'); }
-  const chave = `stilocar:placa:${limpa.toUpperCase()}`;
+  botao?.classList.add('girando');
+  botao?.setAttribute('aria-busy', 'true');
+  if (dica) dica.textContent = 'Buscando a placa…';
   try {
-    // Placa já consultada neste celular: usa o que está salvo e nem vai na rede.
-    let d = lerCachePlaca(chave);
-    if (!d) {
-      if (dica) dica.textContent = 'Buscando dados da placa…';
-      recado('Buscando placa…', 2000);
-      if (navigator.onLine === false) throw new Error('Sem internet agora. Preencha o carro manualmente.');
-      const ctrl = new AbortController();
-      const limite = setTimeout(() => ctrl.abort(), 45000);
-      try {
-        const r = await fetch(`api/placa/${encodeURIComponent(limpa)}`, { cache: 'no-store', signal: ctrl.signal });
-        const corpo = await r.json().catch(() => ({}));
-        if (!r.ok || !corpo?.ok) throw new Error(corpo?.erro || 'Não foi possível consultar a placa.');
-        d = corpo.dados;
-      } finally {
-        clearTimeout(limite);
-      }
-      if (!d || (!d.marca && !d.modeloBase)) throw new Error('Placa não encontrada.');
-      gravarCachePlaca(chave, d);
-    }
-
-    const v = os.veiculo;
-    const temCarro = !!(v.modelo && v.modelo.trim());
-    if (temCarro && v.marca) {
-      if (!v.cor && d.cor) v.cor = d.cor;
-      if (!v.combustivel && d.combustivel) v.combustivel = d.combustivel;
-      if (!v.versao && d.versao) v.versao = d.versao;
-    } else {
-      v.marca = d.marca || v.marca || '';
-      v.modeloBase = d.modeloBase || v.modeloBase || '';
-      v.ano = d.ano || v.ano || null;
-      v.versao = d.versao || v.versao || '';
-      v.modelo = [v.marca, v.modeloBase, v.ano].filter(Boolean).join(' ');
-      v.cor = d.cor || v.cor || '';
-      v.combustivel = d.combustivel || v.combustivel || '';
-      v.municipio = d.municipio || '';
-      v.uf = d.uf || '';
-    }
-
-    document.getElementById('campo-carro').innerHTML = campoDoCarro(v, false);
-    document.getElementById('campo-carro').classList.add('revela');
-    agendarSalvar();
-
-    const achado = clientePorPlaca(clientes, v.placa);
-    if (achado && !os.cliente.nome.trim()) { preencherCliente(achado.cliente); }
-
-    const resumo = [d.marca, d.modeloBase, d.ano].filter(Boolean).join(' ');
-    recado(resumo ? `Encontrado: ${resumo}` : 'Dados da placa preenchidos.', 3200);
-    if (dica) dica.textContent = [d.cor, d.combustivel, d.municipio && d.uf ? `${d.municipio}/${d.uf}` : ''].filter(Boolean).join(' · ') || 'Dados puxados pela placa.';
+    const d = await consultarServidor(p);
+    if (limparPlaca(atual?.os?.veiculo.placa) !== p || atual.os !== os) return; // a placa mudou enquanto buscava
+    const manteve = preencherPelaPlaca(d, p);
+    recado(manteve ? 'O carro escolhido ficou; a placa completou a cor.' : `Achei: ${[d.marca, d.modeloBase, d.ano].filter(Boolean).join(' ')}`, 3200);
   } catch (e) {
-    console.error('buscarPlaca', e);
-    if (e?.name === 'AbortError') e = new Error('A consulta demorou. Tente de novo.');
-    if (dica) dica.textContent = 'Não deu para puxar a placa. Confira o número ou preencha o carro manualmente.';
-    recado(e.message || 'Não deu para consultar a placa.', 4200);
+    if (atual?.os !== os || limparPlaca(os.veiculo.placa) !== p) return;
+    if (e.semServidor) { dicaComLink(p, 'A busca automática só funciona com o app aberto pelo PC da oficina.'); if (!auto) recado('Toque em “Abrir no Placa FIPE”.', 3500); return; }
+    const v = os.veiculo;
+    if (e.naoEncontrada && v.dePlaca && v.dePlaca !== p) { // o carro era de outra placa: nao pode ficar nesta
+      Object.assign(v, { marca: '', modeloBase: '', versao: '', ano: null, modelo: '', cor: '', combustivel: '', municipio: '', uf: '' });
+      delete v.dePlaca;
+      document.getElementById('campo-carro').innerHTML = campoDoCarro(v, false);
+      agendarSalvar();
+    }
+    dicaComLink(p, e.naoEncontrada ? 'O Placa FIPE não tem essa placa.' : 'Não deu para puxar a placa.');
+    if (!auto || e.naoEncontrada) recado(e.message, 4200);
   } finally {
     const b = document.getElementById('buscar-placa');
-    if (b) { b.disabled = false; b.classList.remove('girando'); b.removeAttribute('aria-busy'); }
+    b?.classList.remove('girando');
+    b?.removeAttribute('aria-busy');
   }
+}
+
+// Digitou o ultimo caractere da placa: busca sozinha, sem precisar da lupa
+function placaMudou() {
+  clearTimeout(buscaAutomatica);
+  const { os } = atual;
+  const p = limparPlaca(os.veiculo.placa);
+  if (!placaValida(p)) return;
+  const v = os.veiculo;
+  if (v.modelo?.trim() && (!v.dePlaca || v.dePlaca === p)) return; // carro ja escolhido
+  buscaAutomatica = setTimeout(() => buscarPlaca({ auto: true }), 250);
 }
 
 function preencherCliente(cli) {
