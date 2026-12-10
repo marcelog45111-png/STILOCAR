@@ -35,9 +35,48 @@ function json(req, res, status, body, cache = 'no-store') {
   });
 }
 
+function ipsLocais() {
+  const ips = [];
+  for (const lista of Object.values(networkInterfaces())) {
+    for (const i of lista || []) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+  }
+  return ips;
+}
+
+function paginaCelular() {
+  const ip = ipsLocais()[0] || '127.0.0.1';
+  const url = `http://${ip}:${porta}/`;
+  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(url)}`;
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Abrir no celular</title>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#f4f2ed;color:#1c1b19">
+<main style="text-align:center;padding:28px;max-width:420px">
+<h1 style="font-size:22px;margin:0 0 4px">Abra no celular</h1>
+<p style="margin:0 0 18px;color:#6b665e">O celular precisa estar no mesmo Wi-Fi do PC.</p>
+<img src="${qr}" width="300" height="300" alt="QR para abrir no celular" style="border-radius:12px;background:#fff;padding:8px">
+<p style="margin:18px 0 8px"><a href="${url}" style="font-size:18px;font-weight:600;color:#0b57d0">${url}</a></p>
+<p style="margin:0;color:#6b665e;font-size:13px">Se não abrir, desligue o “isolamento de clientes” (AP isolation) no roteador.</p>
+</main></body></html>`;
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
   const caminho = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+
+  if (caminho === '' || caminho === 'index.html' || caminho === 'celular' || caminho.startsWith('api/')) {
+    console.log(`${new Date().toLocaleTimeString('pt-BR')} ${ip} ${req.method} ${url.pathname}`);
+  }
+
+  // Diagnóstico rápido para ver se o celular está chegando no servidor.
+  if (caminho === 'api/ping') {
+    return json(req, res, 200, { ok: true, app: 'stilo-car', ip, ips: ipsLocais(), porta });
+  }
+
+  // Página com QR para abrir no celular.
+  if (caminho === 'celular' || caminho === 'celular/') {
+    return enviar(req, res, 200, 'text/html; charset=utf-8', paginaCelular(), { 'cache-control': 'no-store' });
+  }
 
   // API: consulta placa em segundo plano (scraper placafipe.com)
   if (caminho.startsWith('api/placa/')) {
@@ -71,9 +110,6 @@ createServer(async (req, res) => {
   }
 }).listen(porta, '0.0.0.0', () => {
   console.log(`Stilo Car OS em http://127.0.0.1:${porta}/`);
-  for (const lista of Object.values(networkInterfaces())) {
-    for (const i of lista || []) {
-      if (i.family === 'IPv4' && !i.internal) console.log(`No celular (mesma rede): http://${i.address}:${porta}/`);
-    }
-  }
+  for (const ip of ipsLocais()) console.log(`No celular (mesma rede): http://${ip}:${porta}/`);
+  console.log(`QR para o celular: http://127.0.0.1:${porta}/celular`);
 });

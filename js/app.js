@@ -717,6 +717,7 @@ async function buscarPlaca() {
       const limite = setTimeout(() => ctrl.abort(), 45000);
       try {
         const r = await fetch(`api/placa/${encodeURIComponent(limpa)}`, { cache: 'no-store', signal: ctrl.signal });
+        if (r.status === 404) throw new Error('A busca de placa precisa do servidor local. No celular, abra o endereço mostrado no PC (ex.: http://192.168.x.x:8640).');
         const corpo = await r.json().catch(() => ({}));
         if (!r.ok || !corpo?.ok) throw new Error(corpo?.erro || 'Não foi possível consultar a placa.');
         d = corpo.dados;

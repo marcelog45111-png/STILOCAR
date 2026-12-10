@@ -1,5 +1,5 @@
 ﻿import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 
 const CANDIDATOS = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -108,55 +108,63 @@ function fecharNavegador() {
   if (!nav) return;
   try { nav.ws?.close(); } catch { /* já fechado */ }
   try { nav.proc?.kill(); } catch { /* já saiu */ }
+  if (nav.perfil) { try { rmSync(nav.perfil, { recursive: true, force: true }); } catch { /* em uso */ } }
 }
 
 async function abrirNavegador() {
-  if (navegador) return navegador;
+  if (navegador && navegador.ws?.readyState === 1) return navegador;
+  if (navegador) fecharNavegador();
   const chrome = acharChrome();
   if (!chrome) throw new Error('Chrome ou Edge não encontrado neste computador.');
 
-  const port = 9300 + Math.floor(Math.random() * 400);
-  const perfil = `${process.env.TEMP || process.env.TMP || '.'}\\stilocar-placa`;
-  const args = [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--disable-blink-features=AutomationControlled', '--disable-extensions',
-    '--disable-background-networking', '--disable-sync', '--metrics-recording-only',
-    '--mute-audio', '--hide-scrollbars', '--lang=pt-BR', '--window-size=1280,720',
-    `--user-agent=${UA}`, `--remote-debugging-port=${port}`, `--user-data-dir=${perfil}`,
-    'about:blank',
-  ];
-  const proc = spawn(chrome, args, { stdio: 'ignore' });
-  proc.on('exit', () => { if (navegador?.proc === proc) navegador = null; });
+  let ultimoErro = null;
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const port = 9300 + Math.floor(Math.random() * 400);
+    // Perfil novo a cada abertura: nunca fica preso a um Chrome antigo.
+    const perfil = `${process.env.TEMP || process.env.TMP || '.'}\\stilocar-placa-${port}-${Date.now().toString(36)}`;
+    const args = [
+      '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      '--disable-blink-features=AutomationControlled', '--disable-extensions',
+      '--disable-background-networking', '--disable-sync', '--metrics-recording-only',
+      '--mute-audio', '--hide-scrollbars', '--lang=pt-BR', '--window-size=1280,720',
+      `--user-agent=${UA}`, `--remote-debugging-port=${port}`, `--user-data-dir=${perfil}`,
+      'about:blank',
+    ];
+    const proc = spawn(chrome, args, { stdio: 'ignore' });
+    proc.on('exit', () => { if (navegador?.proc === proc) navegador = null; });
 
-  try {
-    const ver = await esperarJson(`http://127.0.0.1:${port}/json/version`);
-    const ws = new WebSocket(ver.webSocketDebuggerUrl);
-    let id = 0;
-    const pending = new Map();
-    ws.addEventListener('message', (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
-    });
-    ws.addEventListener('error', () => {});
-    ws.addEventListener('close', () => {
-      if (navegador?.ws === ws) { try { navegador.proc?.kill(); } catch { /* ok */ } navegador = null; }
-    });
-    await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
+    try {
+      const ver = await esperarJson(`http://127.0.0.1:${port}/json/version`);
+      const ws = new WebSocket(ver.webSocketDebuggerUrl);
+      let id = 0;
+      const pending = new Map();
+      ws.addEventListener('message', (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+      });
+      ws.addEventListener('error', () => {});
+      ws.addEventListener('close', () => {
+        if (navegador?.ws === ws) { try { navegador.proc?.kill(); } catch { /* ok */ } navegador = null; }
+      });
+      await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
 
-    const send = (method, params = {}, sessionId) => new Promise((res) => {
-      const msg = { id: ++id, method, params };
-      if (sessionId) msg.sessionId = sessionId;
-      pending.set(msg.id, res);
-      try { ws.send(JSON.stringify(msg)); } catch { pending.delete(msg.id); res(null); return; }
-      setTimeout(() => { if (pending.has(msg.id)) { pending.delete(msg.id); res(null); } }, 20000);
-    });
+      const send = (method, params = {}, sessionId) => new Promise((res) => {
+        const msg = { id: ++id, method, params };
+        if (sessionId) msg.sessionId = sessionId;
+        pending.set(msg.id, res);
+        try { ws.send(JSON.stringify(msg)); } catch { pending.delete(msg.id); res(null); return; }
+        setTimeout(() => { if (pending.has(msg.id)) { pending.delete(msg.id); res(null); } }, 20000);
+      });
 
-    navegador = { proc, ws, send, port, perfil };
-    return navegador;
-  } catch (e) {
-    try { proc.kill(); } catch { /* ok */ }
-    throw e;
+      navegador = { proc, ws, send, port, perfil };
+      return navegador;
+    } catch (e) {
+      ultimoErro = e;
+      try { proc.kill(); } catch { /* ok */ }
+      try { rmSync(perfil, { recursive: true, force: true }); } catch { /* ok */ }
+    }
   }
+  throw ultimoErro || new Error('Navegador não respondeu ao controle (CDP).');
 }
 
 async function consultarNoNavegador(nav, placa) {
@@ -236,4 +244,10 @@ export function consultarPlaca(placaCrua) {
   const tarefa = fila.then(() => executar(placa));
   fila = tarefa.then(() => {}, () => {});
   return tarefa;
+}
+
+// Fecha o Chrome junto com o servidor (Ctrl+C, terminal fechado, etc.).
+process.on('exit', fecharNavegador);
+for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sinal, () => { fecharNavegador(); process.exit(0); });
 }
