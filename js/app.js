@@ -9,6 +9,7 @@ import { nomeDoCarro, restoDaVersao } from './carros.js';
 import { formatarCpf, cpfValido, buscarClientes, clientePorPlaca, historicoDoCliente, novoCliente } from './clientes.js';
 import { SISTEMAS, POR_ID, nomeDoSistema, sistemaDaPeca } from './sistemas.js';
 import { falarPecas, MICROFONE } from './falar-pecas.js';
+import { ligarAtualizacao } from './atualizar.js';
 
 const app = document.getElementById('app');
 const html = document.documentElement;
@@ -1276,3 +1277,10 @@ async function rota() {
 
 window.addEventListener('hashchange', rota);
 rota();
+
+// o celular pega a versao nova sozinho (sem precisar fechar o app): salva antes e espera nao ter nada aberto
+ligarAtualizacao({
+  podeRecarregar: () => !document.querySelector('dialog[open]') && !document.activeElement?.matches?.('input, textarea, select'),
+  antesDeRecarregar: salvarAgora,
+  avisar: (texto) => recado(texto, 3000),
+});

@@ -122,13 +122,13 @@ export function falarPecas({ precos = {} } = {}) {
     r.onresult = (e) => {
       if (rec !== r) return;
       const fechadas = [];
-      let agora = '';
+      const provisorios = [];
       for (let i = 0; i < e.results.length; i++) {
         const t = e.results[i][0]?.transcript || '';
-        if (e.results[i].isFinal) fechadas.push(t); else agora = juntar(agora, t);
+        if (e.results[i].isFinal) fechadas.push(t); else provisorios.push(t);
       }
       daVolta = fechadas;
-      provisorio = agora;
+      provisorio = juntarPedacos(provisorios); // o iPhone manda os provisorios acumulados: tira a repeticao
       silencios = 0;
       if (fase === 'ligando') { fase = 'ouvindo'; mostrarMic(); }
       escrever();
