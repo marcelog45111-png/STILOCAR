@@ -608,3 +608,11 @@ html[data-direcao="nada"] .tela { animation: none; }
 .ficha dt { color: var(--muted); }
 .ficha dd { margin: 0; font-weight: 500; text-align: right; }
 .bloco__cabeca > .btn--texto { margin-left: auto; }
+
+.entrada-acao { position: relative; display: flex; align-items: center; }
+.entrada-acao .entrada { padding-right: 52px; }
+.btn--dentro { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; min-height: 44px; border-radius: 10px; color: var(--muted); }
+.btn--dentro:hover { color: var(--action); background: color-mix(in oklab, var(--action) 8%, transparent); }
+@keyframes girar { to { transform: translateY(-50%) rotate(360deg); } }
+.btn--dentro.girando svg { animation: girar .8s linear infinite; transform-origin: 50% 50%; }
+.btn--dentro.girando { color: var(--action); }

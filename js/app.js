@@ -1,4 +1,4 @@
-// App do mecanico: inicio, orcamento/OS, folha (imprimir/PDF) e ajustes.
+﻿// App do mecanico: inicio, orcamento/OS, folha (imprimir/PDF) e ajustes.
 import { banco } from './dados.js';
 import * as c from './conta.js';
 import { folhaHtml, provaHtml } from './folha.js';
@@ -284,14 +284,17 @@ async function telaOS(id) {
         <div class="dupla">
           <div class="campo">
             <label for="placa">Placa</label>
-            <input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" aria-describedby="dica-placa" ${ro}>
+            <div class="entrada-acao">
+              <input class="entrada" id="placa" data-campo="veiculo.placa" data-formato="placa" value="${esc(os.veiculo.placa)}" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" aria-describedby="dica-placa" ${ro}>
+              ${travado ? '' : `<button type="button" class="btn btn--icone btn--dentro" id="buscar-placa" data-acao="buscar-placa" aria-label="Buscar dados pela placa" title="Buscar dados pela placa">${ICONE.lupa}</button>`}
+            </div>
           </div>
           <div class="campo">
             <label for="km">KM</label>
             <input class="entrada num" id="km" data-campo="veiculo.km" data-formato="km" inputmode="numeric" value="${esc(os.veiculo.km)}" placeholder="84.571" ${ro}>
           </div>
         </div>
-        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Carro que já veio aqui: a placa preenche o resto.'}</p>
+        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Digite a placa e toque na lupa para puxar os dados. Placa que já veio aqui também preenche o resto.'}</p>
         <div class="campo" id="campo-carro">${campoDoCarro(os.veiculo, travado)}</div>
         <div class="campo">
           <label for="cliente">Cliente</label>
@@ -601,6 +604,7 @@ function ligarOS() {
         document.getElementById('modelo').focus();
         break;
       }
+      case 'buscar-placa': await buscarPlaca(); break;
       case 'carro-do-cliente': {
         const cli = atual.clientes.find((x) => x.id === os.clienteId);
         const k = cli?.carros[i];
@@ -669,6 +673,97 @@ function tentarPlaca() {
   usarCarro(achado.carro);
   if (achado.carro.km) document.getElementById('km').placeholder = `última: ${achado.carro.km}`;
   recado(`${achado.carro.modeloBase || achado.carro.modelo} de ${achado.cliente.nome}`, 3200);
+}
+
+
+const VALIDADE_PLACA = 60 * 24 * 60 * 60 * 1000; // 60 dias
+
+// Guarda a consulta no próprio celular: placa repetida não gasta internet.
+function lerCachePlaca(chave) {
+  try {
+    const bruto = localStorage.getItem(chave);
+    if (!bruto) return null;
+    const { quando, dados } = JSON.parse(bruto);
+    if (!quando || !dados || Date.now() - quando > VALIDADE_PLACA) { localStorage.removeItem(chave); return null; }
+    return dados;
+  } catch { return null; }
+}
+
+function gravarCachePlaca(chave, dados) {
+  try { localStorage.setItem(chave, JSON.stringify({ quando: Date.now(), dados })); } catch { /* sem espaço */ }
+}
+
+// Consulta a placa em segundo plano (scraper placafipe.com via servidor local)
+// e preenche os dados do veículo automaticamente.
+async function buscarPlaca() {
+  const { os, clientes } = atual || {};
+  if (!os || os.assinatura) return;
+  const placa = String(os.veiculo.placa || '').trim();
+  const limpa = placa.replace(/[^A-Za-z0-9]/g, '');
+  if (limpa.length < 7) { recado('Digite a placa completa primeiro.'); document.getElementById('placa')?.focus(); return; }
+
+  const botao = document.getElementById('buscar-placa');
+  const dica = document.getElementById('dica-placa');
+  if (botao) { botao.disabled = true; botao.classList.add('girando'); botao.setAttribute('aria-busy', 'true'); }
+  const chave = `stilocar:placa:${limpa.toUpperCase()}`;
+  try {
+    // Placa já consultada neste celular: usa o que está salvo e nem vai na rede.
+    let d = lerCachePlaca(chave);
+    if (!d) {
+      if (dica) dica.textContent = 'Buscando dados da placa…';
+      recado('Buscando placa…', 2000);
+      if (navigator.onLine === false) throw new Error('Sem internet agora. Preencha o carro manualmente.');
+      const ctrl = new AbortController();
+      const limite = setTimeout(() => ctrl.abort(), 45000);
+      try {
+        const r = await fetch(`api/placa/${encodeURIComponent(limpa)}`, { cache: 'no-store', signal: ctrl.signal });
+        const corpo = await r.json().catch(() => ({}));
+        if (!r.ok || !corpo?.ok) throw new Error(corpo?.erro || 'Não foi possível consultar a placa.');
+        d = corpo.dados;
+      } finally {
+        clearTimeout(limite);
+      }
+      if (!d || (!d.marca && !d.modeloBase)) throw new Error('Placa não encontrada.');
+      gravarCachePlaca(chave, d);
+    }
+
+    const v = os.veiculo;
+    const temCarro = !!(v.modelo && v.modelo.trim());
+    if (temCarro && v.marca) {
+      if (!v.cor && d.cor) v.cor = d.cor;
+      if (!v.combustivel && d.combustivel) v.combustivel = d.combustivel;
+      if (!v.versao && d.versao) v.versao = d.versao;
+    } else {
+      v.marca = d.marca || v.marca || '';
+      v.modeloBase = d.modeloBase || v.modeloBase || '';
+      v.ano = d.ano || v.ano || null;
+      v.versao = d.versao || v.versao || '';
+      v.modelo = [v.marca, v.modeloBase, v.ano].filter(Boolean).join(' ');
+      v.cor = d.cor || v.cor || '';
+      v.combustivel = d.combustivel || v.combustivel || '';
+      v.municipio = d.municipio || '';
+      v.uf = d.uf || '';
+    }
+
+    document.getElementById('campo-carro').innerHTML = campoDoCarro(v, false);
+    document.getElementById('campo-carro').classList.add('revela');
+    agendarSalvar();
+
+    const achado = clientePorPlaca(clientes, v.placa);
+    if (achado && !os.cliente.nome.trim()) { preencherCliente(achado.cliente); }
+
+    const resumo = [d.marca, d.modeloBase, d.ano].filter(Boolean).join(' ');
+    recado(resumo ? `Encontrado: ${resumo}` : 'Dados da placa preenchidos.', 3200);
+    if (dica) dica.textContent = [d.cor, d.combustivel, d.municipio && d.uf ? `${d.municipio}/${d.uf}` : ''].filter(Boolean).join(' · ') || 'Dados puxados pela placa.';
+  } catch (e) {
+    console.error('buscarPlaca', e);
+    if (e?.name === 'AbortError') e = new Error('A consulta demorou. Tente de novo.');
+    if (dica) dica.textContent = 'Não deu para puxar a placa. Confira o número ou preencha o carro manualmente.';
+    recado(e.message || 'Não deu para consultar a placa.', 4200);
+  } finally {
+    const b = document.getElementById('buscar-placa');
+    if (b) { b.disabled = false; b.classList.remove('girando'); b.removeAttribute('aria-busy'); }
+  }
 }
 
 function preencherCliente(cli) {
