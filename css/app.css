@@ -609,15 +609,10 @@ html[data-direcao="nada"] .tela { animation: none; }
 .ficha dd { margin: 0; font-weight: 500; text-align: right; }
 .bloco__cabeca > .btn--texto { margin-left: auto; }
 
-/* A lupa mora dentro do campo da placa. O seletor e forte de proposito: o motion.css poe position: relative
-   em todo .btn, a lupa voltava ao fluxo e espremia o campo (no iPhone a placa aparecia cortada). */
 .entrada-acao { position: relative; display: flex; align-items: center; }
-.dupla:has(.entrada-acao) { grid-template-columns: 1.45fr 1fr; }
-.entrada-acao .entrada { flex: 1; min-width: 0; width: 100%; padding-right: 48px; }
-.entrada-acao > .btn.btn--dentro { position: absolute; right: 2px; top: 50%; margin-top: -22px; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; color: var(--muted); }
-.entrada-acao > .btn.btn--dentro svg { width: 20px; height: 20px; }
-@media (hover: hover) { .entrada-acao > .btn.btn--dentro:hover { color: var(--action); background: color-mix(in oklab, var(--action) 8%, transparent); } }
-@keyframes girar { to { transform: rotate(360deg); } }
-.entrada-acao > .btn.btn--dentro.girando { color: var(--action); }
-.entrada-acao > .btn.btn--dentro.girando svg { animation: girar .8s linear infinite; transform-origin: 50% 50%; }
-@media (prefers-reduced-motion: reduce) { .entrada-acao > .btn.btn--dentro.girando svg { animation: none; } }
+.entrada-acao .entrada { padding-right: 52px; }
+.btn--dentro { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; min-height: 44px; border-radius: 10px; color: var(--muted); }
+.btn--dentro:hover { color: var(--action); background: color-mix(in oklab, var(--action) 8%, transparent); }
+@keyframes girar { to { transform: translateY(-50%) rotate(360deg); } }
+.btn--dentro.girando svg { animation: girar .8s linear infinite; transform-origin: 50% 50%; }
+.btn--dentro.girando { color: var(--action); }

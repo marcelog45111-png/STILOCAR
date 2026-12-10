@@ -2,7 +2,6 @@
 // o Supabase entra no lugar com as mesmas funcoes, sem mudar as telas.
 import { aprenderPrecos, hojeIso, textoParaAssinar, GARANTIA_PADRAO_DIAS } from './conta.js';
 import { acharClienteDaOS, juntarNoCliente, novoCliente } from './clientes.js';
-import { uuid } from './seguro.js';
 
 const CHAVE = 'stilocar:v1';
 
@@ -38,7 +37,7 @@ function gravar(d) {
 }
 
 function idNovo() {
-  return uuid();
+  return crypto.randomUUID();
 }
 
 // Token do link do cliente: 24 caracteres sorteados, impossivel de adivinhar

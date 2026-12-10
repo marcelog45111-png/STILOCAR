@@ -1,14 +1,5 @@
-﻿// Consulta de placa pelo Placa FIPE, no PC da oficina. O site tem a protecao da Cloudflare, que recusa
-// pedido direto (curl, fetch, celular de outro site): por isso um Chrome sem janela abre a pagina.
-// Para ficar rapido: um Chrome so, uma aba so, sempre aberta enquanto houver uso; imagens, fontes e
-// anuncios nao baixam; a pagina e lida assim que o texto aparece; placa ja vista volta da memoria
-// (e de um arquivo, que sobrevive a reiniciar); dois pedidos da mesma placa viram um.
-import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { lerPaginaDaPlaca, dadosParaOS, limparPlaca, placaValida } from '../js/placa.js';
-import { montarIndice } from '../js/carros.js';
+﻿import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 const CANDIDATOS = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -18,213 +9,231 @@ const CANDIDATOS = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ].filter(Boolean);
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const SITE = 'https://placafipe.com';
-const PERFIL = join(process.env.TEMP || process.env.TMP || tmpdir(), 'stilocar-placa');
-const ARQUIVO_CACHE = join(PERFIL, 'placas.json');
-const OCIOSO_MS = 10 * 60 * 1000; // o Chrome fecha depois de 10 min sem consulta
-const LIMITE_MS = 20000;
-const VALE_ACHADA = 60 * 24 * 60 * 60 * 1000;
-const VALE_NAO_ACHADA = 6 * 60 * 60 * 1000;
-const NAO_BAIXAR = ['*.png*', '*.jpg*', '*.jpeg*', '*.gif*', '*.webp*', '*.avif*', '*.svg*', '*.ico*', '*.woff*', '*.ttf*', '*.otf*',
-  '*.mp4*', '*.webm*', '*googlesyndication*', '*doubleclick*', '*google-analytics*', '*googletagmanager*', '*adservice*',
-  '*facebook*', '*hotjar*', '*clarity.ms*', '*amazon-adsystem*', '*adnxs*', '*criteo*', '*taboola*', '*outbrain*'];
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const indice = (() => {
-  try { return montarIndice(JSON.parse(readFileSync(new URL('../data/carros.json', import.meta.url), 'utf8'))); } catch { return null; }
-})();
-
-// ---------- memoria das placas ----------
-let cache = new Map();
-try { cache = new Map(Object.entries(JSON.parse(readFileSync(ARQUIVO_CACHE, 'utf8')))); } catch { /* primeira vez */ }
-let gravarDepois = null;
-function guardar(placa, item) {
-  cache.set(placa, { ...item, quando: Date.now() });
-  clearTimeout(gravarDepois);
-  gravarDepois = setTimeout(() => {
-    try { mkdirSync(PERFIL, { recursive: true }); writeFileSync(ARQUIVO_CACHE, JSON.stringify(Object.fromEntries(cache))); } catch { /* sem disco */ }
-  }, 500);
-  gravarDepois.unref?.();
-}
-function lembrar(placa) {
-  const c = cache.get(placa);
-  if (!c) return null;
-  if (Date.now() - c.quando > (c.dados ? VALE_ACHADA : VALE_NAO_ACHADA)) { cache.delete(placa); return null; }
-  return c;
-}
-
-// ---------- o Chrome ----------
 function acharChrome() {
   for (const c of CANDIDATOS) if (existsSync(c)) return c;
   return null;
 }
 
-async function esperarJson(url, tentativas = 60) {
-  for (let i = 0; i < tentativas; i++) {
-    try {
-      const r = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (r.ok) return await r.json();
-    } catch { /* ainda subindo */ }
-    await sleep(100);
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Roda dentro da página já renderizada. Lê o texto visível e monta os dados.
+function lerNoNavegador() {
+  const body = document.body ? document.body.innerText : '';
+  if (body.includes('Just a moment') || body.includes('You have been blocked')) return { bloqueado: true };
+  if (!body.includes('Detalhes')) return null;
+
+  const linhas = body.split('\n').map((t) => t.trim());
+
+  // No site o rótulo vem antes do valor: "Marca" / "HONDA".
+  function depois(rotulo) {
+    for (let i = 0; i < linhas.length - 1; i++) {
+      if (linhas[i] === rotulo) return linhas[i + 1] || '';
+    }
+    return '';
   }
-  throw new Error('O Chrome da consulta não respondeu.');
+
+  // Tabela FIPE: cabeçalho "Código FIPE  Modelo  Valor" e depois
+  // "811133-2  CG 160 TITAN ...  R$ 17.647,00" (colunas separadas por tab).
+  let modeloFipe = '';
+  const iCab = linhas.findIndex((t) => /^Código FIPE/.test(t));
+  if (iCab >= 0) {
+    for (let j = iCab + 1; j < Math.min(linhas.length, iCab + 5); j++) {
+      const cels = linhas[j].split('\t').map((c) => c.trim());
+      if (cels.length >= 2 && /\d/.test(cels[0])) { modeloFipe = cels[1] || ''; break; }
+    }
+  }
+
+  return {
+    marca: depois('Marca'),
+    generico: depois('Genérico'),
+    modelo: depois('Modelo'),
+    ano: depois('Ano'),
+    anoModelo: depois('Ano Modelo'),
+    cor: depois('Cor'),
+    combustivel: depois('Combustível'),
+    uf: depois('UF'),
+    municipio: depois('Município'),
+    modeloFipe,
+  };
 }
 
-let navegador = null; // { proc, ws, send, aba: { targetId, sessionId } }
-let abrindo = null;
+async function esperarJson(url, tentativas = 40) {
+  for (let i = 0; i < tentativas; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
+      if (r.ok) return await r.json();
+    } catch { /* ainda subindo */ }
+    await sleep(250);
+  }
+  throw new Error('Navegador não respondeu ao controle (CDP).');
+}
+
+function limparPlaca(t) {
+  return String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+}
+
+const SIGLAS = new Set(['HR', 'HRV', 'SUV', 'ABS', 'GTI', 'GTS', 'GLI', 'GT', 'TSI', 'MPI', 'TDI', 'MPFI', 'DOHC', 'SOHC']);
+
+function tituloCase(s) {
+  return String(s || '').trim().split(/(\s+)/).map((parte) => {
+    if (!parte || /^\s+$/.test(parte)) return parte;
+    const nucleo = parte.replace(/[^A-Za-zÀ-ÿ0-9]/g, '');
+    const todoMaiusculo = nucleo && nucleo === nucleo.toUpperCase();
+    // mantém siglas curtas e códigos com número em caixa alta: CG, HB20, HR-V, S10
+    if (todoMaiusculo && (/\d/.test(nucleo) || nucleo.length <= 2 || SIGLAS.has(nucleo))) return parte;
+    return parte.toLowerCase().replace(/(^|[-/.])([a-zà-ú])/g, (_, a, b) => a + b.toUpperCase());
+  }).join('');
+}
+
+// ---------------------------------------------------------------
+// Um único navegador reaproveitado (bem mais leve que abrir um
+// Chrome por consulta). Fecha sozinho depois de um tempo ocioso.
+// ---------------------------------------------------------------
+let navegador = null;
+let fila = Promise.resolve();
 let timerOcioso = null;
 
 function agendarFechamento() {
   clearTimeout(timerOcioso);
-  timerOcioso = setTimeout(fecharNavegador, OCIOSO_MS);
+  timerOcioso = setTimeout(fecharNavegador, 90000);
   timerOcioso.unref?.();
 }
 
-export function fecharNavegador() {
+function fecharNavegador() {
   clearTimeout(timerOcioso);
+  timerOcioso = null;
   const nav = navegador;
   navegador = null;
   if (!nav) return;
-  try { nav.ws.close(); } catch { /* ja fechado */ }
-  try { nav.proc.kill(); } catch { /* ja saiu */ }
+  try { nav.ws?.close(); } catch { /* já fechado */ }
+  try { nav.proc?.kill(); } catch { /* já saiu */ }
 }
 
-async function subirNavegador() {
+async function abrirNavegador() {
+  if (navegador) return navegador;
   const chrome = acharChrome();
   if (!chrome) throw new Error('Chrome ou Edge não encontrado neste computador.');
-  const porta = 9300 + Math.floor(Math.random() * 400);
-  const proc = spawn(chrome, [
+
+  const port = 9300 + Math.floor(Math.random() * 400);
+  const perfil = `${process.env.TEMP || process.env.TMP || '.'}\\stilocar-placa`;
+  const args = [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--disable-blink-features=AutomationControlled', '--disable-extensions',
     '--disable-background-networking', '--disable-sync', '--metrics-recording-only',
     '--mute-audio', '--hide-scrollbars', '--lang=pt-BR', '--window-size=1280,720',
-    '--blink-settings=imagesEnabled=false',
-    `--user-agent=${UA}`, `--remote-debugging-port=${porta}`, `--user-data-dir=${PERFIL}`,
+    `--user-agent=${UA}`, `--remote-debugging-port=${port}`, `--user-data-dir=${perfil}`,
     'about:blank',
-  ], { stdio: 'ignore' });
+  ];
+  const proc = spawn(chrome, args, { stdio: 'ignore' });
   proc.on('exit', () => { if (navegador?.proc === proc) navegador = null; });
 
   try {
-    const ver = await esperarJson(`http://127.0.0.1:${porta}/json/version`);
+    const ver = await esperarJson(`http://127.0.0.1:${port}/json/version`);
     const ws = new WebSocket(ver.webSocketDebuggerUrl);
     let id = 0;
-    const pendentes = new Map();
+    const pending = new Map();
     ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(ev.data);
-      const resolver = msg.id && pendentes.get(msg.id);
-      if (resolver) { pendentes.delete(msg.id); resolver(msg); }
+      if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     });
-    ws.addEventListener('close', () => { if (navegador?.ws === ws) fecharNavegador(); });
-    await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });
+    ws.addEventListener('error', () => {});
+    ws.addEventListener('close', () => {
+      if (navegador?.ws === ws) { try { navegador.proc?.kill(); } catch { /* ok */ } navegador = null; }
+    });
+    await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
 
     const send = (method, params = {}, sessionId) => new Promise((res) => {
       const msg = { id: ++id, method, params };
       if (sessionId) msg.sessionId = sessionId;
-      pendentes.set(msg.id, res);
-      try { ws.send(JSON.stringify(msg)); } catch { pendentes.delete(msg.id); res(null); return; }
-      setTimeout(() => { if (pendentes.delete(msg.id)) res(null); }, 15000);
+      pending.set(msg.id, res);
+      try { ws.send(JSON.stringify(msg)); } catch { pending.delete(msg.id); res(null); return; }
+      setTimeout(() => { if (pending.has(msg.id)) { pending.delete(msg.id); res(null); } }, 20000);
     });
 
-    // Uma aba so, preparada uma vez
-    const alvo = await send('Target.createTarget', { url: 'about:blank' });
-    const targetId = alvo?.result?.targetId;
-    const anexo = targetId && await send('Target.attachToTarget', { targetId, flatten: true });
-    const sessionId = anexo?.result?.sessionId;
-    if (!sessionId) throw new Error('O Chrome da consulta não abriu a aba.');
-    await Promise.all([
-      send('Page.enable', {}, sessionId),
-      send('Network.enable', {}, sessionId),
-      send('Network.setUserAgentOverride', { userAgent: UA, acceptLanguage: 'pt-BR,pt;q=0.9' }, sessionId),
-      send('Network.setBlockedURLs', { urls: NAO_BAIXAR }, sessionId),
-      send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});" }, sessionId),
-    ]);
-    return { proc, ws, send, aba: { targetId, sessionId } };
+    navegador = { proc, ws, send, port, perfil };
+    return navegador;
   } catch (e) {
     try { proc.kill(); } catch { /* ok */ }
     throw e;
   }
 }
 
-async function abrirNavegador() {
-  if (navegador) return navegador;
-  abrindo ??= subirNavegador().then((nav) => { navegador = nav; return nav; }).finally(() => { abrindo = null; });
-  return abrindo;
-}
+async function consultarNoNavegador(nav, placa) {
+  const { send } = nav;
+  const alvo = await send('Target.createTarget', { url: 'about:blank' });
+  const targetId = alvo?.result?.targetId;
+  if (!targetId) throw new Error('Navegador não abriu a aba.');
 
-// O endereco vem junto: logo depois de navegar, a aba ainda pode mostrar a placa anterior
-const TEXTO = "[location.href, document.title + '\\n' + (document.body ? document.body.innerText : '')]";
+  const anexo = await send('Target.attachToTarget', { targetId, flatten: true });
+  const sessionId = anexo?.result?.sessionId;
+  if (!sessionId) { send('Target.closeTarget', { targetId }); throw new Error('Navegador não respondeu.'); }
 
-async function lerPagina(nav, url, aceitar) {
-  const { send, aba } = nav;
-  const ida = await send('Page.navigate', { url }, aba.sessionId);
-  if (!ida?.result) throw new Error('O Chrome da consulta parou de responder.');
-  const fim = Date.now() + LIMITE_MS;
-  let ultima = 'carregando';
-  while (Date.now() < fim) {
-    await sleep(120);
-    const r = await send('Runtime.evaluate', { expression: TEXTO, returnByValue: true }, aba.sessionId);
-    const [onde = '', texto = ''] = r?.result?.result?.value || [];
-    if (!onde.startsWith(url)) continue;
-    const pagina = lerPaginaDaPlaca(texto);
-    ultima = pagina.situacao;
-    if (aceitar(pagina)) return pagina;
-  }
-  if (ultima === 'bloqueado') throw new Error('O Placa FIPE pediu verificação e não liberou. Tente de novo em um minuto.');
-  throw new Error('O Placa FIPE demorou demais. Tente de novo.');
-}
-
-// Fila: o Chrome tem uma aba so, as consultas vao uma de cada vez
-let fila = Promise.resolve();
-function naFila(tarefa) {
-  const t = fila.then(tarefa);
-  fila = t.then(() => {}, () => {});
-  return t;
-}
-
-async function consultarAgora(placa) {
-  clearTimeout(timerOcioso);
   try {
-    const nav = await abrirNavegador();
-    try {
-      const pagina = await lerPagina(nav, `${SITE}/placa/${placa}`, (p) => p.situacao === 'ok' || p.situacao === 'naoEncontrada');
-      if (pagina.situacao === 'naoEncontrada') {
-        guardar(placa, { dados: null });
-        return null;
-      }
-      const dados = dadosParaOS(placa, pagina.lido, indice);
-      guardar(placa, { dados });
-      return dados;
-    } catch (e) {
-      if (/parou de responder|não abriu/.test(e.message)) fecharNavegador();
-      throw e;
+    await send('Page.enable', {}, sessionId);
+    await send('Network.setUserAgentOverride', { userAgent: UA, acceptLanguage: 'pt-BR,pt;q=0.9' }, sessionId);
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});",
+    }, sessionId);
+    await send('Page.navigate', { url: `https://placafipe.com/placa/${placa}` }, sessionId);
+
+    const fim = Date.now() + 28000;
+    while (Date.now() < fim) {
+      await sleep(600);
+      const aval = await send('Runtime.evaluate', {
+        expression: `(${lerNoNavegador.toString()})()`,
+        returnByValue: true,
+      }, sessionId);
+      const val = aval?.result?.result?.value;
+      if (val?.bloqueado) continue;
+      if (val && (val.marca || val.modelo)) return val;
     }
+    throw new Error('Não achei dados para essa placa. Confira a placa ou tente de novo.');
+  } finally {
+    send('Target.closeTarget', { targetId });
+  }
+}
+
+async function executar(placa) {
+  clearTimeout(timerOcioso);
+  timerOcioso = null;
+  const nav = await abrirNavegador();
+  let dados;
+  try {
+    dados = await consultarNoNavegador(nav, placa);
+  } catch (e) {
+    const msg = String(e?.message || '');
+    if (navegador === nav && !/Não achei dados|Placa inválida/.test(msg)) fecharNavegador();
+    throw e;
   } finally {
     agendarFechamento();
   }
+
+  const marca = tituloCase(dados.marca);
+  const modeloBase = tituloCase(dados.modelo || dados.generico || '');
+  const ano = Number(dados.anoModelo || dados.ano) || null;
+  const versaoBruta = dados.modeloFipe || [dados.generico, dados.modelo].filter(Boolean).join(' ');
+
+  // Só o que o app usa, para a resposta ficar pequena no celular.
+  return {
+    placa,
+    marca,
+    modeloBase,
+    ano,
+    versao: tituloCase(versaoBruta),
+    cor: tituloCase(dados.cor),
+    combustivel: tituloCase(dados.combustivel),
+    municipio: tituloCase(dados.municipio),
+    uf: String(dados.uf || '').toUpperCase(),
+  };
 }
 
-const emAndamento = new Map();
-
-/** Resolve com os dados da placa, ou null quando o site nao tem a placa. */
 export function consultarPlaca(placaCrua) {
   const placa = limparPlaca(placaCrua);
-  if (!placaValida(placa)) return Promise.reject(new Error('Placa inválida. Use 7 caracteres, como ABC1234 ou ABC1D23.'));
-  const lembrada = lembrar(placa);
-  if (lembrada) return Promise.resolve(lembrada.dados);
-  if (emAndamento.has(placa)) return emAndamento.get(placa);
-  const p = naFila(() => consultarAgora(placa)).finally(() => emAndamento.delete(placa));
-  emAndamento.set(placa, p);
-  return p;
-}
-
-/** Abre o Chrome e passa pela verificacao da Cloudflare antes da primeira placa (o app chama ao abrir a OS). */
-export function aquecer() {
-  if (navegador) { agendarFechamento(); return Promise.resolve(); }
-  return naFila(async () => {
-    if (navegador) return;
-    const nav = await abrirNavegador();
-    await lerPagina(nav, `${SITE}/`, (p) => p.situacao !== 'bloqueado').catch(() => {});
-    agendarFechamento();
-  });
+  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) {
+    return Promise.reject(new Error('Placa inválida. Use 7 caracteres, como ABC1D23.'));
+  }
+  const tarefa = fila.then(() => executar(placa));
+  fila = tarefa.then(() => {}, () => {});
+  return tarefa;
 }
