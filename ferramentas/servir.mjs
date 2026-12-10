@@ -55,7 +55,8 @@ function paginaCelular() {
 <p style="margin:0 0 18px;color:#6b665e">O celular precisa estar no mesmo Wi-Fi do PC.</p>
 <img src="${qr}" width="300" height="300" alt="QR para abrir no celular" style="border-radius:12px;background:#fff;padding:8px">
 <p style="margin:18px 0 8px"><a href="${url}" style="font-size:18px;font-weight:600;color:#0b57d0">${url}</a></p>
-<p style="margin:0;color:#6b665e;font-size:13px">Se não abrir, desligue o “isolamento de clientes” (AP isolation) no roteador.</p>
+<p style="margin:0 0 6px;color:#6b665e;font-size:13px">Se não abrir, desligue o “isolamento de clientes” (AP isolation) no roteador.</p>
+<p style="margin:0;color:#6b665e;font-size:13px">Fora do Wi-Fi (4G), rode <b>node ferramentas/celular.mjs</b> no PC e use o link público.</p>
 </main></body></html>`;
 }
 
