@@ -115,7 +115,9 @@ export function aprenderPrecos(precos, itens, quando = hojeIso()) {
     if (nome.length < 3 || valor <= 0) continue;
     const chave = normalizar(nome);
     const antes = novo[chave];
-    novo[chave] = { nome, unitario: arred(valor / qtd), usos: (antes?.usos || 0) + 1, quando };
+    // o sistema que a oficina escolheu a mao para essa peca (motor, freios...) vale da proxima vez
+    const sistema = i.sistemaFixo && i.sistema ? i.sistema : antes?.sistema;
+    novo[chave] = { nome, unitario: arred(valor / qtd), usos: (antes?.usos || 0) + 1, quando, ...(sistema ? { sistema } : {}) };
   }
   return novo;
 }

@@ -7,6 +7,8 @@ import motion from '../assets/motion/motion.js';
 import { escolherCarro } from './escolher-carro.js';
 import { nomeDoCarro, restoDaVersao } from './carros.js';
 import { formatarCpf, cpfValido, buscarClientes, clientePorPlaca, historicoDoCliente, novoCliente } from './clientes.js';
+import { SISTEMAS, POR_ID, nomeDoSistema, sistemaDaPeca } from './sistemas.js';
+import { falarPecas, MICROFONE } from './falar-pecas.js';
 
 const app = document.getElementById('app');
 const html = document.documentElement;
@@ -145,13 +147,15 @@ async function aprenderPrecos() {
 
 const GARANTIAS = [[null, 'Igual à da OS'], [0, 'Sem garantia'], [30, '1 mês'], [90, '3 meses'], [180, '6 meses'], [365, '1 ano']];
 
-function itemHtml(it, i, travado, novo = false) {
+function itemHtml(it, i, travado, novo = false, n = i + 1) {
   const ro = travado ? 'readonly' : '';
+  const sis = sistemaDoItem(it);
+  const partes = SISTEMAS.map((p) => `<option value="${p.id}" ${p.id === sis ? 'selected' : ''}>${p.nome}</option>`).join('');
   const garantia = GARANTIAS.map(([v, t]) => `<option value="${v ?? ''}" ${(it.garantiaDias ?? null) === v ? 'selected' : ''}>${t}</option>`).join('');
   return `
   <div class="item ${novo ? 'chegou' : ''}" data-i="${i}">
     <div class="item__topo">
-      <span class="item__num num">${i + 1}.</span>
+      <span class="item__num num">${n}.</span>
       <div class="item__desc">
         <label class="sr" for="desc-${i}">Descrição do item ${i + 1}</label>
         <input class="entrada" id="desc-${i}" data-item="${i}" data-k="descricao" value="${esc(it.descricao)}" placeholder="Peça ou serviço" autocomplete="off" autocapitalize="sentences" ${ro}
@@ -173,6 +177,8 @@ function itemHtml(it, i, travado, novo = false) {
       <button type="button" class="marcar" data-acao="comprada" data-i="${i}" aria-pressed="${!!it.comprada}" aria-label="Peça já comprada">${ICONE.check}</button>
     </div>
     <div class="item__mais" id="mais-${i}" hidden>
+      <div class="campo"><label class="sr" for="sis-${i}">Parte do carro do item ${n}</label>
+        <select class="entrada" id="sis-${i}" data-item="${i}" data-k="sistema">${partes}</select></div>
       <div class="campo"><label class="sr" for="gar-${i}">Garantia do item ${i + 1}</label>
         <select class="entrada" id="gar-${i}" data-item="${i}" data-k="garantiaDias">${garantia}</select></div>
       <button type="button" class="btn btn--texto btn--perigo" data-acao="tirar" data-i="${i}">Tirar item</button>
@@ -180,12 +186,43 @@ function itemHtml(it, i, travado, novo = false) {
   </div>`;
 }
 
-function desenharItens(novoIndice = -1) {
+// A parte do carro de um item: a escolhida (no grupo ou nas opcoes) ou a que o nome diz. Item em branco nao tem.
+function sistemaDoItem(it) {
+  if (it.sistema && POR_ID[it.sistema]) return it.sistema;
+  return it.descricao.trim() ? sistemaDaPeca(it.descricao, atual?.precos) : null;
+}
+const ordemDoItem = (it) => { const s = sistemaDoItem(it); return s ? POR_ID[s].ordem : 999; };
+
+// novo = indice ou o proprio item que acabou de entrar (a lista e reordenada por parte do carro)
+function desenharItens(novo = -1) {
   const { os } = atual;
   const travado = !!os.assinatura;
+  // a lista fica na ordem das partes do carro (o impresso sai igual a tela); depois de assinado nao mexe mais
+  const novoItem = typeof novo === 'number' ? os.itens[novo] : novo;
+  if (!travado) os.itens = os.itens.map((it, i) => [it, i]).sort((a, b) => ordemDoItem(a[0]) - ordemDoItem(b[0]) || a[1] - b[1]).map(([it]) => it);
   const el = document.getElementById('itens');
-  el.innerHTML = os.itens.length ? os.itens.map((it, i) => itemHtml(it, i, travado, i === novoIndice)).join('')
-    : '<p class="apagado" style="padding:0 0 4px">Nenhum item ainda. Cada peça que você escreve fica guardada com o preço, para o próximo orçamento.</p>';
+  if (!os.itens.length) {
+    el.innerHTML = '<p class="apagado" style="padding:0 0 4px">Nenhum item ainda. Fale as peças ou escreva uma a uma: cada peça vai para a parte do carro dela e fica guardada com o preço, para o próximo orçamento.</p>';
+  } else {
+    const grupos = [];
+    os.itens.forEach((it, i) => {
+      const id = sistemaDoItem(it);
+      if (!grupos.length || grupos[grupos.length - 1].id !== id) grupos.push({ id, indices: [] });
+      grupos[grupos.length - 1].indices.push(i);
+    });
+    let n = 0;
+    el.innerHTML = grupos.map((g) => {
+      const soma = g.indices.reduce((t, i) => t + (Number(os.itens[i].valor) || 0), 0);
+      const linhas = g.indices.map((i) => itemHtml(os.itens[i], i, travado, os.itens[i] === novoItem, ++n)).join('');
+      if (!g.id) return `<div class="grupo grupo--novo">${linhas}</div>`;
+      return `<div class="grupo" data-sistema="${g.id}" role="group" aria-labelledby="g-${g.id}">
+        <div class="grupo__cabeca">
+          <h3 id="g-${g.id}">${nomeDoSistema(g.id)}</h3>
+          <span class="grupo__soma num">${c.dinheiro(soma)}</span>
+          ${travado ? '' : `<button type="button" class="btn btn--icone grupo__mais" data-acao="novo-item" data-sistema="${g.id}" aria-label="Adicionar peça em ${nomeDoSistema(g.id)}">${ICONE.mais}</button>`}
+        </div>${linhas}</div>`;
+    }).join('');
+  }
   document.getElementById('n-itens').textContent = os.itens.length ? `${os.itens.length} ${os.itens.length === 1 ? 'item' : 'itens'}` : '';
 }
 
@@ -323,7 +360,10 @@ async function telaOS(id) {
         ${cabeca(2, 'h-itens', 'Peças e serviços', '<span class="rotulo" id="n-itens"></span>')}
         <p class="erro-campo" id="erro-itens" style="margin-bottom:10px"></p>
         <div class="itens" id="itens"></div>
-        ${travado ? '' : `<button type="button" class="btn btn--secondary btn--largo add-item" data-acao="novo-item">${ICONE.mais} Adicionar peça ou serviço</button>`}
+        ${travado ? '' : `<div class="add-itens">
+          <button type="button" class="btn btn--primary add-voz" data-acao="falar">${MICROFONE} Falar as peças</button>
+          <button type="button" class="btn btn--secondary add-item" data-acao="novo-item">${ICONE.mais} Escrever</button>
+        </div>`}
       </section>
 
       <section class="bloco" aria-labelledby="h-totais">
@@ -452,7 +492,7 @@ function ligarOS() {
       agendarSalvar();
       return;
     }
-    if (t.dataset.item !== undefined && t.dataset.k !== 'garantiaDias') {
+    if (t.dataset.item !== undefined && t.dataset.k !== 'garantiaDias' && t.dataset.k !== 'sistema') {
       const i = Number(t.dataset.item);
       const it = os.itens[i];
       if (t.dataset.k === 'descricao') {
@@ -472,6 +512,15 @@ function ligarOS() {
     const t = e.target;
     if (t.dataset.campo && t.type === 'checkbox') { por(os, t.dataset.campo, t.checked); agendarSalvar(); }
     else if (t.dataset.campo && t.tagName === 'SELECT') { por(os, t.dataset.campo, Number(t.value)); agendarSalvar(); }
+    else if (t.dataset.k === 'sistema') {
+      const it = os.itens[Number(t.dataset.item)];
+      it.sistema = t.value;
+      it.sistemaFixo = true;
+      desenharItens(it);
+      document.getElementById(`desc-${os.itens.indexOf(it)}`)?.closest('.item')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      agendarSalvar();
+      recado(`${it.descricao || 'Item'}: ${nomeDoSistema(t.value)}`);
+    }
     else if (t.dataset.k === 'garantiaDias') {
       os.itens[Number(t.dataset.item)].garantiaDias = t.value === '' ? null : Number(t.value);
       agendarSalvar();
@@ -483,6 +532,8 @@ function ligarOS() {
     const t = e.target;
     if ((t.dataset.formato === 'dinheiro' || t.dataset.k === 'valor') && !t.readOnly) t.value = c.valorNoCampo(c.lerDinheiro(t.value));
     if (t.dataset.k === 'descricao') setTimeout(() => esconderSugestoes(Number(t.dataset.item)), 150);
+    // a peca so muda de grupo quando o foco sai da lista: redesenhar no meio fecharia o teclado do iPhone
+    if (t.dataset.item !== undefined && !e.relatedTarget?.closest?.('#itens')) setTimeout(regrupar, 160);
     if (t.id === 'cliente') setTimeout(esconderClientes, 150);
     if (t.id === 'cpf' && t.value && !cpfValido(t.value)) marcarErro('cpf', 'erro-cpf', 'Esse CPF não confere. Veja se faltou ou trocou algum número.');
   }
@@ -530,10 +581,12 @@ function ligarOS() {
     }
     const i = Number(b.dataset.i);
     switch (b.dataset.acao) {
+      case 'falar': await falarNoOrcamento(); break;
       case 'novo-item': {
-        os.itens.push({ descricao: '', qtd: 1, valor: 0, comprada: false, garantiaDias: null });
-        const n = os.itens.length - 1;
-        desenharItens(n);
+        const novo = { descricao: '', qtd: 1, valor: 0, comprada: false, garantiaDias: null, ...(b.dataset.sistema ? { sistema: b.dataset.sistema } : {}) };
+        os.itens.push(novo);
+        desenharItens(novo);
+        const n = os.itens.indexOf(novo);
         const campo = document.getElementById(`desc-${n}`);
         campo.focus({ preventScroll: true });
         campo.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -848,6 +901,46 @@ function esconderSugestoes(i) {
   if (!lista || lista.hidden) return;
   lista.hidden = true;
   document.getElementById(`desc-${i}`)?.setAttribute('aria-expanded', 'false');
+}
+
+// Depois de escrever o nome: se a peca mudou de parte do carro, redesenha e devolve o foco ao mesmo campo
+function regrupar() {
+  if (!atual || atual.os.assinatura || !document.getElementById('itens')) return;
+  const tela = [...document.querySelectorAll('#itens .item')].map((el) => el.closest('.grupo')?.dataset.sistema || null);
+  const agora = atual.os.itens.map(sistemaDoItem);
+  const ordem = atual.os.itens.map(ordemDoItem);
+  const emOrdem = ordem.every((o, i) => i === 0 || ordem[i - 1] <= o);
+  if (emOrdem && tela.length === agora.length && tela.every((s, i) => s === agora[i])) return;
+  const ativo = document.activeElement;
+  const k = ativo?.dataset?.k;
+  const item = ativo?.dataset?.item !== undefined ? atual.os.itens[Number(ativo.dataset.item)] : null;
+  const ids = { descricao: 'desc', valor: 'valor', sistema: 'sis', garantiaDias: 'gar' };
+  desenharItens();
+  if (item && ids[k]) document.getElementById(`${ids[k]}-${atual.os.itens.indexOf(item)}`)?.focus({ preventScroll: true });
+}
+
+// A folha de falar: o que foi lido entra na lista (ja na parte do carro certa) e os valores entram nos campos
+async function falarNoOrcamento() {
+  const r = await falarPecas({ precos: atual.precos });
+  if (!r || !atual) return;
+  const { os } = atual;
+  const novos = r.itens.map((it) => ({
+    descricao: it.descricao, qtd: it.qtd, valor: it.valor, ...(it.unitario ? { unitario: it.unitario } : {}),
+    comprada: false, garantiaDias: null,
+  }));
+  os.itens.push(...novos);
+  if (r.maoDeObra != null) { os.maoDeObra = r.maoDeObra; const m = document.getElementById('mao'); if (m) m.value = c.valorNoCampo(r.maoDeObra); }
+  if (r.desconto != null) { os.desconto = r.desconto; const d = document.getElementById('desconto'); if (d) d.value = c.valorNoCampo(r.desconto); }
+  desenharItens();
+  for (const it of novos) document.getElementById(`desc-${os.itens.indexOf(it)}`)?.closest('.item')?.classList.add('chegou');
+  limparErro(document.getElementById('erro-itens'));
+  atualizarTotais();
+  agendarSalvar();
+  const semPreco = r.itens.filter((it) => it.semPreco).length;
+  const partes = [novos.length ? `${novos.length} ${novos.length === 1 ? 'item entrou' : 'itens entraram'}` : '', r.maoDeObra != null ? 'mão de obra' : '', r.desconto != null ? 'desconto' : ''].filter(Boolean).join(', ');
+  recado(semPreco ? `${partes}. Falta o preço de ${semPreco}.` : `${partes || 'Nada entrou'}.`, 3500);
+  const primeiro = novos.find((it) => !(it.valor > 0)) || novos[0];
+  if (primeiro) document.getElementById(`desc-${os.itens.indexOf(primeiro)}`)?.closest('.item')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function escolherSugestao(i, n) {

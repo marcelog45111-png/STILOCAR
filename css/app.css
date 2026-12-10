@@ -251,6 +251,47 @@ textarea.entrada { min-height: 96px; resize: vertical; }
 .sugestoes small { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .add-item { margin-top: 16px; border-style: dashed; color: var(--action); }
 
+/* ---------- itens por parte do carro ---------- */
+.grupo { border-top: 1px solid var(--line-strong); padding-top: 4px; margin-bottom: 14px; }
+.grupo:first-child { border-top: 0; padding-top: 0; }
+.grupo .item:first-of-type { padding-top: 8px; }
+.grupo .item:last-child { border-bottom: 0; }
+.grupo--novo { border-top-style: dashed; padding-top: 10px; }
+.grupo__cabeca { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.grupo__cabeca h3 { flex: 1; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--ink); }
+.grupo__soma { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.grupo__mais { color: var(--action); margin-right: -10px; }
+.grupo__mais svg { width: 20px; height: 20px; }
+.add-itens { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 16px; }
+.add-itens .add-item { margin-top: 0; }
+.add-voz svg, .add-itens .add-item svg { width: 20px; height: 20px; }
+
+/* ---------- folha de falar as pecas ---------- */
+.folha-voz { height: min(88dvh, 760px); }
+.fv-corpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.fv-mic {
+  align-self: center; width: 112px; height: 112px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--action); color: var(--action-ink); display: grid; place-content: center; justify-items: center; gap: 4px;
+  font: inherit; font-size: 14px; font-weight: 500; touch-action: manipulation;
+  transition: transform 90ms var(--ease), background-color 160ms var(--ease);
+}
+.fv-mic svg { width: 36px; height: 36px; }
+.fv-mic:active { transform: scale(.95); }
+.fv-mic[aria-pressed="true"] { background: var(--erro); color: #fff; animation: fv-ouve 1.4s var(--ease) infinite; }
+@keyframes fv-ouve { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--erro) 40%, transparent); } 50% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--erro) 0%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .fv-mic[aria-pressed="true"] { animation: none; } }
+.fv-estado { text-align: center; color: var(--muted); font-size: 15px; min-height: 22px; }
+.fv-texto { min-height: 88px; resize: vertical; font-size: 17px; line-height: 1.4; }
+.fv-vazio { color: var(--muted); font-size: 15px; text-align: center; padding: 8px 0; }
+.fv-grupo h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 4px 0 2px; }
+.fv-grupo ul { list-style: none; margin: 0; padding: 0; }
+.fv-grupo li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
+.fv-grupo li small { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.fv-grupo b, .fv-extra b { font-weight: 500; white-space: nowrap; }
+.fv-sem { font-style: normal; font-size: 13px; color: var(--marca-escuro); background: var(--marca-tinta); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.fv-extra { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.fv-rodape { padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+
 /* ---------- valores ---------- */
 .totais { display: flex; flex-direction: column; gap: 10px; }
 .totais__linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; }
