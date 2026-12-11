@@ -148,43 +148,140 @@ async function aprenderPrecos() {
 
 const GARANTIAS = [[null, 'Igual à da OS'], [0, 'Sem garantia'], [30, '1 mês'], [90, '3 meses'], [180, '6 meses'], [365, '1 ano']];
 
-function itemHtml(it, i, travado, novo = false, n = i + 1) {
+const FECHAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const SETA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+
+// A etiqueta da linha: o que o mecanico precisa ver sem abrir a peca
+function etiquetaDoItem(it) {
+  if (it.doCliente) return '<span class="etiqueta etiqueta--cliente">Cliente traz · sem garantia</span>';
+  if (it.comprada) return `<span class="etiqueta etiqueta--feito">${ICONE.check}Comprada</span>`;
+  if (it.garantiaDias != null) return `<span class="etiqueta etiqueta--acao">Garantia ${c.textoDaGarantia(it.garantiaDias)}</span>`;
+  return '';
+}
+
+// Uma linha da lista: so leitura; tocar abre a folha de editar
+function linhaHtml(it, i, novo = false) {
+  const qtd = it.qtd > 1 ? `<span class="num">${it.qtd} × ${it.valor > 0 ? c.dinheiro(it.valor / it.qtd) : ''}</span>` : '';
+  const meta = [qtd, etiquetaDoItem(it)].filter(Boolean).join('');
+  const preco = it.valor > 0 ? `<span class="linha__valor num">${c.dinheiro(it.valor)}</span>`
+    : it.doCliente ? '<span class="linha__valor linha__valor--vazio">—</span>'
+    : '<span class="linha__valor linha__valor--falta">Falta o valor</span>';
+  return `<button type="button" class="linha ${novo ? 'chegou' : ''}" id="linha-${i}" data-acao="abrir-item" data-i="${i}">
+    <span class="linha__texto"><span class="linha__nome">${esc(it.descricao.trim() || 'Peça sem nome')}</span>${meta ? `<span class="linha__meta">${meta}</span>` : ''}</span>
+    ${preco}${SETA}</button>`;
+}
+
+// O que vai dentro da folha de editar uma peca. Os ids e data-* sao os mesmos de antes: os ouvintes da tela servem.
+function editorHtml(it, i, travado) {
   const ro = travado ? 'readonly' : '';
+  const dis = travado ? 'disabled' : '';
   const sis = sistemaDoItem(it);
   const partes = SISTEMAS.map((p) => `<option value="${p.id}" ${p.id === sis ? 'selected' : ''}>${p.nome}</option>`).join('');
-  const garantia = GARANTIAS.map(([v, t]) => `<option value="${v ?? ''}" ${(it.garantiaDias ?? null) === v ? 'selected' : ''}>${t}</option>`).join('');
+  const garantia = GARANTIAS.map(([v, t]) => `<option value="${v ?? ''}" ${(it.garantiaDias ?? null) === v ? 'selected' : ''}>${v === null ? `A da OS (${c.textoDaGarantia(atual.os.garantiaDias)})` : t}</option>`).join('');
   return `
-  <div class="item ${novo ? 'chegou' : ''}" data-i="${i}">
-    <div class="item__topo">
-      <span class="item__num num">${n}.</span>
-      <div class="item__desc">
-        <label class="sr" for="desc-${i}">Descrição do item ${i + 1}</label>
-        <input class="entrada" id="desc-${i}" data-item="${i}" data-k="descricao" value="${esc(it.descricao)}" placeholder="Peça ou serviço" autocomplete="off" autocapitalize="sentences" ${ro}
-          role="combobox" aria-expanded="false" aria-controls="sug-${i}" aria-autocomplete="list">
-        <ul class="sugestoes" id="sug-${i}" role="listbox" aria-label="Peças já usadas" hidden></ul>
-      </div>
-      ${travado ? '' : `<button type="button" class="btn btn--icone item__opcoes" data-acao="opcoes" data-i="${i}" aria-label="Garantia ou tirar o item ${i + 1}" aria-expanded="false" aria-controls="mais-${i}">${ICONE.pontos}</button>`}
+    <div class="fc-topo">
+      <span class="fc-vago"></span>
+      <h2 id="fi-titulo">${it.descricao.trim() ? `Item ${i + 1}` : 'Nova peça'}${sis ? ` · ${nomeDoSistema(sis)}` : ''}</h2>
+      <button type="button" class="btn btn--icone" data-acao="fechar-item" aria-label="Fechar">${FECHAR}</button>
     </div>
-    <div class="item__linha">
-      <div class="passo" role="group" aria-label="Quantidade">
-        <button type="button" data-acao="menos" data-i="${i}" aria-label="Menos uma unidade" ${travado || it.qtd <= 1 ? 'disabled' : ''}>−</button>
-        <output class="num" id="qtd-${i}" aria-live="polite">${it.qtd}</output>
-        <button type="button" data-acao="mais" data-i="${i}" aria-label="Mais uma unidade" ${travado ? 'disabled' : ''}>+</button>
+    <div class="fi-corpo">
+      <div class="campo">
+        <label for="desc-${i}">Peça ou serviço</label>
+        <div class="combo">
+          <input class="entrada" id="desc-${i}" data-item="${i}" data-k="descricao" value="${esc(it.descricao)}" placeholder="Disco de freio, alinhamento…" autocomplete="off" autocapitalize="sentences" ${ro}
+            role="combobox" aria-expanded="false" aria-controls="sug-${i}" aria-autocomplete="list">
+          <ul class="sugestoes sugestoes--cheia" id="sug-${i}" role="listbox" aria-label="Peças já usadas" hidden></ul>
+        </div>
       </div>
-      <div class="item__valor prefixo">
-        <label class="sr" for="valor-${i}">Valor do item ${i + 1}</label>
-        <input class="entrada num" id="valor-${i}" data-item="${i}" data-k="valor" inputmode="decimal" value="${c.valorNoCampo(it.valor)}" placeholder="0,00" ${ro}>
+      <div class="campo">
+        <span class="rotulo" id="r-dono">Quem fornece a peça</span>
+        <div class="segmento" role="group" aria-labelledby="r-dono">
+          <button type="button" data-acao="do-cliente" data-quem="oficina" data-i="${i}" aria-pressed="${!it.doCliente}" ${dis}>A oficina</button>
+          <button type="button" data-acao="do-cliente" data-quem="cliente" data-i="${i}" aria-pressed="${!!it.doCliente}" ${dis}>O cliente traz</button>
+        </div>
       </div>
-      <button type="button" class="marcar" data-acao="comprada" data-i="${i}" aria-pressed="${!!it.comprada}" aria-label="Peça já comprada">${ICONE.check}</button>
+      <div class="fi-linha">
+        <div class="campo">
+          <span class="rotulo" id="r-qtd">Quantidade</span>
+          <div class="passo" role="group" aria-labelledby="r-qtd">
+            <button type="button" data-acao="menos" data-i="${i}" aria-label="Menos uma unidade" ${travado || it.qtd <= 1 ? 'disabled' : ''}>−</button>
+            <output class="num" id="qtd-${i}" aria-live="polite">${it.qtd}</output>
+            <button type="button" data-acao="mais" data-i="${i}" aria-label="Mais uma unidade" ${dis}>+</button>
+          </div>
+        </div>
+        <div class="campo fi-valor">
+          <label for="valor-${i}">Valor total</label>
+          <div class="prefixo"><input class="entrada num" id="valor-${i}" data-item="${i}" data-k="valor" inputmode="decimal" value="${c.valorNoCampo(it.valor)}" placeholder="${it.doCliente ? 'Do cliente' : '0,00'}" ${ro}></div>
+        </div>
+      </div>
+      ${it.doCliente
+        ? '<p class="fi-aviso"><b>Sem garantia na peça.</b> Sai assim na folha e no que o cliente assina. O serviço de colocar segue a garantia da OS.</p>'
+        : `<div class="caixa-opcoes">
+          <div class="caixa-opcoes__linha">
+            <label for="gar-${i}">Garantia</label>
+            <select class="entrada entrada--curta" id="gar-${i}" data-item="${i}" data-k="garantiaDias" ${dis}>${garantia}</select>
+          </div>
+          <button type="button" class="caixa-opcoes__linha interruptor" data-acao="comprada" data-i="${i}" role="switch" aria-checked="${!!it.comprada}" ${dis}>
+            <span>Já comprei a peça</span><span class="interruptor__trilho" aria-hidden="true"></span>
+          </button>
+        </div>`}
+      <div class="campo">
+        <label for="sis-${i}">Parte do carro</label>
+        <select class="entrada" id="sis-${i}" data-item="${i}" data-k="sistema" ${dis}>${partes}</select>
+      </div>
     </div>
-    <div class="item__mais" id="mais-${i}" hidden>
-      <div class="campo"><label class="sr" for="sis-${i}">Parte do carro do item ${n}</label>
-        <select class="entrada" id="sis-${i}" data-item="${i}" data-k="sistema">${partes}</select></div>
-      <div class="campo"><label class="sr" for="gar-${i}">Garantia do item ${i + 1}</label>
-        <select class="entrada" id="gar-${i}" data-item="${i}" data-k="garantiaDias">${garantia}</select></div>
-      <button type="button" class="btn btn--texto btn--perigo" data-acao="tirar" data-i="${i}">Tirar item</button>
-    </div>
-  </div>`;
+    <div class="fv-rodape fi-rodape">
+      <button type="button" class="btn btn--primary btn--largo" data-acao="fechar-item">Pronto</button>
+      ${travado ? '' : `<button type="button" class="btn btn--texto btn--perigo btn--largo" data-acao="tirar" data-i="${i}">Tirar do orçamento</button>`}
+    </div>`;
+}
+
+let itemAberto = null; // a peca que esta na folha de editar
+
+function folhaDoItem() {
+  let d = document.getElementById('folha-item');
+  if (d) return d;
+  d = document.createElement('dialog');
+  d.id = 'folha-item';
+  d.className = 'folha-carro folha-item';
+  d.setAttribute('aria-labelledby', 'fi-titulo');
+  app.append(d); // dentro do app: os ouvintes da tela (digitar, mudar, sair) pegam os campos daqui
+  d.addEventListener('cancel', (e) => { e.preventDefault(); fecharItem(); });
+  d.addEventListener('click', (e) => { if (e.target === d) fecharItem(); });
+  return d;
+}
+
+function desenharFolhaItem(foco = null) {
+  const i = atual.os.itens.indexOf(itemAberto);
+  const d = folhaDoItem();
+  if (i < 0) { itemAberto = null; if (d.open) d.close(); return; }
+  d.innerHTML = editorHtml(itemAberto, i, !!atual.os.assinatura);
+  if (!d.open) d.showModal();
+  if (foco) d.querySelector(foco)?.focus({ preventScroll: true });
+}
+
+function abrirItem(it, foco = null) {
+  itemAberto = it;
+  desenharFolhaItem(foco);
+}
+
+function fecharItem() {
+  const d = document.getElementById('folha-item');
+  const it = itemAberto;
+  itemAberto = null;
+  if (!atual) return;
+  const { os } = atual;
+  // peca nova que ficou em branco nao fica na lista
+  if (it && !it.descricao.trim() && !(it.valor > 0) && !it.doCliente) os.itens.splice(os.itens.indexOf(it), 1);
+  if (d?.open) {
+    d.classList.add('saindo');
+    setTimeout(() => { d.close(); d.classList.remove('saindo'); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 190);
+  }
+  desenharItens();
+  atualizarTotais();
+  agendarSalvar();
+  const n = os.itens.indexOf(it);
+  if (n >= 0) document.getElementById(`linha-${n}`)?.focus({ preventScroll: true });
 }
 
 // A parte do carro de um item: a escolhida (no grupo ou nas opcoes) ou a que o nome diz. Item em branco nao tem.
@@ -202,8 +299,9 @@ function desenharItens(novo = -1) {
   const novoItem = typeof novo === 'number' ? os.itens[novo] : novo;
   if (!travado) os.itens = os.itens.map((it, i) => [it, i]).sort((a, b) => ordemDoItem(a[0]) - ordemDoItem(b[0]) || a[1] - b[1]).map(([it]) => it);
   const el = document.getElementById('itens');
+  if (!el) { if (itemAberto) desenharFolhaItem(); return; }
   if (!os.itens.length) {
-    el.innerHTML = '<p class="apagado" style="padding:0 0 4px">Nenhum item ainda. Fale as peças ou escreva uma a uma: cada peça vai para a parte do carro dela e fica guardada com o preço, para o próximo orçamento.</p>';
+    el.innerHTML = '<p class="itens__vazio">Nenhuma peça ainda. Fale a lista ou toque em Peça para escrever uma.</p>';
   } else {
     const grupos = [];
     os.itens.forEach((it, i) => {
@@ -211,10 +309,9 @@ function desenharItens(novo = -1) {
       if (!grupos.length || grupos[grupos.length - 1].id !== id) grupos.push({ id, indices: [] });
       grupos[grupos.length - 1].indices.push(i);
     });
-    let n = 0;
     el.innerHTML = grupos.map((g) => {
       const soma = g.indices.reduce((t, i) => t + (Number(os.itens[i].valor) || 0), 0);
-      const linhas = g.indices.map((i) => itemHtml(os.itens[i], i, travado, os.itens[i] === novoItem, ++n)).join('');
+      const linhas = g.indices.map((i) => linhaHtml(os.itens[i], i, os.itens[i] === novoItem)).join('');
       if (!g.id) return `<div class="grupo grupo--novo">${linhas}</div>`;
       return `<div class="grupo" data-sistema="${g.id}" role="group" aria-labelledby="g-${g.id}">
         <div class="grupo__cabeca">
@@ -225,6 +322,7 @@ function desenharItens(novo = -1) {
     }).join('');
   }
   document.getElementById('n-itens').textContent = os.itens.length ? `${os.itens.length} ${os.itens.length === 1 ? 'item' : 'itens'}` : '';
+  if (itemAberto) desenharFolhaItem();
 }
 
 let totalAntes = null;
@@ -242,7 +340,7 @@ function passos() {
   const { os } = atual;
   const feito = {
     1: !!(os.veiculo.modelo.trim() && os.veiculo.placa.trim() && os.cliente.nome.trim()),
-    2: os.itens.length > 0 && os.itens.every((i) => i.descricao.trim() && i.valor > 0),
+    2: os.itens.length > 0 && os.itens.every((i) => i.descricao.trim() && (i.valor > 0 || i.doCliente)),
     3: c.totais(os).total > 0,
     4: os.pagamento.formas.length > 0 && !!os.prazo,
   };
@@ -290,20 +388,71 @@ const cabeca = (n, id, titulo, extra = '') => `
   <div class="bloco__cabeca"><span class="bloco__passo" id="passo-${n}" aria-label="Parte ${n}">${n}</span>
   <h2 id="${id}">${titulo}</h2>${extra}</div>`;
 
-async function telaOS(id) {
+// O resumo do carro e do cliente, quando ja esta preenchido
+function resumoCarroHtml(os) {
+  const v = os.veiculo;
+  const cl = os.cliente;
+  const carro = v.modelo || [v.marca, v.modeloBase].filter(Boolean).join(' ') || 'Carro não informado';
+  const extra = [v.ano, v.km && `${v.km} km`].filter(Boolean).join(' · ');
+  const letras = cl.nome.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  return `<div class="rc-linha">${v.placa ? placa(v.placa) : '<span class="rc-semplaca">Sem placa</span>'}
+      <div class="rc-texto"><b>${esc(carro)}</b>${extra ? `<small class="num">${esc(extra)}</small>` : ''}</div></div>
+    <div class="rc-linha rc-linha--cliente"><span class="rc-letras" aria-hidden="true">${esc(letras || '?')}</span>
+      <div class="rc-texto"><b>${esc(cl.nome.trim() || 'Cliente não informado')}</b>${cl.telefone ? `<small class="num">${esc(cl.telefone)}</small>` : ''}</div></div>`;
+}
+
+function abrirCarro() {
+  const campos = document.getElementById('carro-campos');
+  if (!campos || !campos.hidden) return;
+  campos.hidden = false;
+  document.getElementById('resumo-carro').hidden = true;
+  const b = document.getElementById('bt-carro');
+  b.textContent = 'Pronto';
+  b.setAttribute('aria-expanded', 'true');
+}
+
+function fecharCarro() {
+  const campos = document.getElementById('carro-campos');
+  if (!campos || campos.hidden) return;
+  const r = document.getElementById('resumo-carro');
+  r.innerHTML = resumoCarroHtml(atual.os);
+  campos.hidden = true;
+  r.hidden = false;
+  const b = document.getElementById('bt-carro');
+  b.textContent = atual.os.assinatura ? 'Ver tudo' : 'Editar';
+  b.setAttribute('aria-expanded', 'false');
+}
+
+function avisosDaOS(os, travado) {
+  const vencido = c.orcamentoVencido(os);
+  return (travado ? provaHtml(os) : '')
+    + (!travado && vencido ? `<p class="aviso aviso--erro">Este orçamento venceu em ${c.dataCurta(c.validadeDoOrcamento(os))}. Mude a data para hoje antes de mandar de novo.</p>` : '')
+    + (!travado && os.enviadoEm && !vencido ? `<p class="aviso">Mandado para o cliente em ${new Date(os.enviadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Se mudar algo, mande de novo.</p>` : '');
+}
+
+let validarAoAbrir = null; // a etapa 2 achou algo faltando: a etapa 1 mostra onde
+
+// etapa 'pecas': carro e cliente, pecas, valores. etapa 'fechar': pagamento, prazo, garantia, mandar.
+async function telaOS(id, etapa = 'pecas') {
   const [os, oficina, precos, clientes] = await Promise.all([banco.ler(id), banco.oficina(), banco.precos(), banco.clientes()]);
   if (!os) { location.hash = '#/'; return; }
   os.cliente.cpf ??= '';
   atual = { os, oficina, precos, clientes };
+  itemAberto = null;
   totalAntes = null;
   const travado = !!os.assinatura;
-  const ro = travado ? 'readonly' : '';
-  const p = os.pagamento || { formas: [] };
-  const formas = Object.entries(c.FORMAS_DE_PAGAMENTO).map(([k, t]) =>
-    `<button type="button" class="chip" data-forma="${k}" aria-pressed="${p.formas.includes(k)}" ${travado ? 'disabled' : ''}>${ICONE.check}${k === 'entrada' ? 'Entrada + restante' : t}</button>`).join('');
-  const vencido = c.orcamentoVencido(os);
   document.title = `${tituloDa(os)} · ${oficina.nome}`;
+  if (etapa === 'fechar') telaFechar(os, travado);
+  else telaPecas(os, travado);
+  atualizarTotais();
+  passos();
+  ligarOS();
+  if (etapa !== 'fechar' && validarAoAbrir) { const p = validarAoAbrir; validarAoAbrir = null; validar(p); }
+}
 
+function telaPecas(os, travado) {
+  const ro = travado ? 'readonly' : '';
+  const fechado = travado || !!((os.veiculo.placa || os.veiculo.modelo) && os.cliente.nome.trim());
   app.innerHTML = `
   <div class="tela">
     <header class="topo">
@@ -313,12 +462,15 @@ async function telaOS(id) {
       <a class="btn btn--texto" href="#/folha/${os.id}">${ICONE.folha}<span>Folha</span></a>
     </header>
     <main class="pagina">
-      ${travado ? provaHtml(os) : ''}
-      ${!travado && vencido ? `<p class="aviso aviso--erro">Este orçamento venceu em ${c.dataCurta(c.validadeDoOrcamento(os))}. Mude a data para hoje antes de mandar de novo.</p>` : ''}
-      ${!travado && os.enviadoEm && !vencido ? `<p class="aviso">Mandado para o cliente em ${new Date(os.enviadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Se mudar algo, mande de novo.</p>` : ''}
+      ${avisosDaOS(os, travado)}
 
       <section class="bloco" aria-labelledby="h-carro">
-        ${cabeca(1, 'h-carro', 'Carro e cliente')}
+        <div class="bloco__topo">
+          <h2 id="h-carro" class="bloco__nome">Carro e cliente</h2>
+          <button type="button" class="btn btn--texto" id="bt-carro" data-acao="editar-carro" aria-expanded="${!fechado}" aria-controls="carro-campos">${fechado ? (travado ? 'Ver tudo' : 'Editar') : 'Pronto'}</button>
+        </div>
+        <div class="resumo-carro" id="resumo-carro" ${fechado ? '' : 'hidden'}>${resumoCarroHtml(os)}</div>
+        <div id="carro-campos" ${fechado ? 'hidden' : ''}>
         <div class="dupla">
           <div class="campo">
             <label for="placa">Placa</label>
@@ -332,7 +484,7 @@ async function telaOS(id) {
             <input class="entrada num" id="km" data-campo="veiculo.km" data-formato="km" inputmode="numeric" value="${esc(os.veiculo.km)}" placeholder="84.571" ${ro}>
           </div>
         </div>
-        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Digite a placa e toque na lupa para puxar os dados. Placa que já veio aqui também preenche o resto.'}</p>
+        <p class="dica-campo" id="dica-placa">${travado ? '' : 'Toque na lupa para puxar o carro pela placa.'}</p>
         <div class="campo" id="campo-carro">${campoDoCarro(os.veiculo, travado)}</div>
         <div class="campo">
           <label for="cliente">Cliente</label>
@@ -344,33 +496,39 @@ async function telaOS(id) {
           <p class="erro-campo" id="erro-cliente"></p>
           <p class="dica-campo dica-campo--cliente" id="cliente-ligado">${os.clienteId ? clienteLigadoHtml(os) : ''}</p>
         </div>
-        <div class="campo">
-            <label for="telefone">WhatsApp do cliente</label>
+        <div class="dupla">
+          <div class="campo">
+            <label for="telefone">WhatsApp</label>
             <input class="entrada num" id="telefone" data-campo="cliente.telefone" data-formato="telefone" type="tel" inputmode="tel" value="${esc(os.cliente.telefone)}" placeholder="(12) 99999-9999" aria-describedby="erro-telefone" ${ro}>
             <p class="erro-campo" id="erro-telefone"></p>
-        </div>
-        <div class="campo">
-            <label for="cpf">CPF <span class="apagado">(opcional)</span></label>
+          </div>
+          <div class="campo">
+            <label for="cpf">CPF <span class="apagado">(se tiver)</span></label>
             <input class="entrada num" id="cpf" data-campo="cliente.cpf" data-formato="cpf" inputmode="numeric" value="${esc(os.cliente.cpf || '')}" placeholder="000.000.000-00" autocomplete="off" aria-describedby="erro-cpf" ${ro}>
             <p class="erro-campo" id="erro-cpf"></p>
-            <p class="dica-campo">Se ficar em branco, o cliente põe quando for assinar.</p>
+          </div>
+        </div>
         </div>
       </section>
 
-      <section class="bloco" aria-labelledby="h-itens">
-        ${cabeca(2, 'h-itens', 'Peças e serviços', '<span class="rotulo" id="n-itens"></span>')}
-        <p class="erro-campo" id="erro-itens" style="margin-bottom:10px"></p>
-        <div class="itens" id="itens"></div>
+      <section class="bloco bloco--pecas" aria-labelledby="h-itens">
+        <div class="bloco__topo">
+          <h2 id="h-itens" class="bloco__nome">Peças e serviços</h2>
+          <span class="rotulo num" id="n-itens"></span>
+        </div>
         ${travado ? '' : `<div class="add-itens">
           <button type="button" class="btn btn--primary add-voz" data-acao="falar">${MICROFONE} Falar as peças</button>
-          <button type="button" class="btn btn--secondary add-item" data-acao="novo-item">${ICONE.mais} Escrever</button>
-        </div>`}
+          <button type="button" class="btn btn--secondary add-item" data-acao="novo-item">${ICONE.mais} Peça</button>
+        </div>
+        <p class="dica-fala">Ex.: “disco de freio 2 por 150, pastilha do cliente, mão de obra 450”</p>`}
+        <p class="erro-campo" id="erro-itens"></p>
+        <div class="itens" id="itens"></div>
       </section>
 
       <section class="bloco" aria-labelledby="h-totais">
-        ${cabeca(3, 'h-totais', 'Valores')}
+        <h2 id="h-totais" class="bloco__nome">Valores</h2>
         <div class="totais">
-          <div class="totais__linha"><span>Total peças</span><b class="num rola" id="t-pecas" style="font-weight:500"></b></div>
+          <div class="totais__linha"><span>Peças</span><b class="num rola" id="t-pecas" style="font-weight:500"></b></div>
           <div class="totais__linha">
             <label for="mao">Mão de obra</label>
             <div class="prefixo"><input class="entrada num" id="mao" data-campo="maoDeObra" data-formato="dinheiro" inputmode="decimal" value="${c.valorNoCampo(os.maoDeObra)}" placeholder="0,00" ${ro}></div>
@@ -383,70 +541,112 @@ async function telaOS(id) {
         </div>
       </section>
 
-      <section class="bloco" aria-labelledby="h-combinado">
-        ${cabeca(4, 'h-combinado', 'O que fica combinado')}
-        <div class="campo">
-          <span class="rotulo" id="r-pag">Pagamento</span>
-          <div class="chips" role="group" aria-labelledby="r-pag">${formas}</div>
-        </div>
-        <div class="campo revela" id="campo-entrada" ${p.formas.includes('entrada') ? '' : 'hidden'}>
-          <label for="entrada">Valor da entrada</label>
-          <div class="prefixo"><input class="entrada num" id="entrada" data-campo="pagamento.entrada" data-formato="dinheiro" inputmode="decimal" value="${c.valorNoCampo(p.entrada)}" placeholder="0,00" ${ro}></div>
-        </div>
-        <div class="campo">
-          <label for="data">Data do orçamento</label>
-          <input class="entrada" id="data" type="date" data-campo="data" value="${esc(os.data)}" aria-describedby="dica-data" ${ro}>
-          <p class="dica-campo" id="dica-data">Vale ${c.VALIDADE_ORCAMENTO_DIAS} dias, até ${c.dataCurta(c.validadeDoOrcamento(os))} (Código do Consumidor, art. 40).</p>
-        </div>
-        <div class="dupla">
-          <div class="campo">
-            <label for="inicio">Início do serviço</label>
-            <input class="entrada" id="inicio" type="date" data-campo="inicio" value="${esc(os.inicio || '')}" ${ro}>
-          </div>
-          <div class="campo">
-            <label for="prazo">Entrega prevista</label>
-            <input class="entrada" id="prazo" type="date" data-campo="prazo" value="${esc(os.prazo)}" ${ro}>
-          </div>
-        </div>
-        <div class="campo">
-          <label for="garantia">Garantia</label>
-          <select class="entrada" id="garantia" data-campo="garantiaDias" ${travado ? 'disabled' : ''}>
-            ${GARANTIAS.slice(1).map(([v, t]) => `<option value="${v}" ${os.garantiaDias === v ? 'selected' : ''}>${t}${v === 90 ? ' (o mínimo da lei)' : ''}</option>`).join('')}
-          </select>
-        </div>
-        <label class="caixa-sim campo">
-          <input type="checkbox" class="m-check" data-campo="pecasOriginais" ${os.pecasOriginais !== false ? 'checked' : ''} ${travado ? 'disabled' : ''}>
-          <span>Peças novas e originais<br><span class="apagado" style="font-size:14px">Desmarque se o cliente aceitou outra peça.</span></span>
-        </label>
-        <div class="campo">
-          <label for="obs">Observações</label>
-          <textarea class="entrada" id="obs" data-campo="observacoes" placeholder="Barulho na suspensão dianteira; cliente traz o carro às 8h" ${ro}>${esc(os.observacoes)}</textarea>
-        </div>
-      </section>
-
       ${travado
         ? `<section class="bloco" aria-labelledby="h-mudar"><h2 id="h-mudar" style="margin-bottom:8px">Precisa mudar algo?</h2>
             <p class="apagado" style="margin-bottom:14px">A versão assinada fica guardada. A nova vira orçamento e o cliente assina outra vez.</p>
             <button type="button" class="btn btn--secondary btn--largo" data-acao="nova-versao">${ICONE.caneta} Abrir nova versão</button></section>`
-        : `<section class="bloco" aria-labelledby="h-aqui"><h2 id="h-aqui" style="margin-bottom:8px">O cliente está na oficina?</h2>
-            <p class="apagado" style="margin-bottom:14px">Ele confere e assina com o dedo aqui no seu celular.</p>
-            <button type="button" class="btn btn--secondary btn--largo" data-acao="assinar-aqui">${ICONE.caneta} Cliente assina aqui</button></section>
-           <div style="text-align:center;margin-top:12px"><button type="button" class="btn btn--texto btn--perigo" data-acao="apagar">Apagar este orçamento</button></div>`}
+        : '<div style="text-align:center;margin-top:12px"><button type="button" class="btn btn--texto btn--perigo" data-acao="apagar">Apagar este orçamento</button></div>'}
     </main>
   </div>
   <nav class="barra" aria-label="Ações">
     <div class="barra__dentro">
       <div class="barra__total"><span class="rotulo">Total</span><b class="num rola" id="b-total"></b></div>
-      ${travado
-        ? `<a class="btn btn--primary" href="#/folha/${os.id}">${ICONE.folha} Folha e PDF</a>`
-        : `<button type="button" class="btn btn--primary btn--zap" data-acao="enviar">${ICONE.conversa} Mandar no WhatsApp</button>`}
+      <a class="btn btn--primary" href="#/os/${os.id}/fechar">${travado ? 'Ver o combinado' : 'Continuar'} ${SETA}</a>
     </div>
   </nav>`;
-
   desenharItens();
-  atualizarTotais();
-  passos();
-  ligarOS();
+}
+
+function telaFechar(os, travado) {
+  const ro = travado ? 'readonly' : '';
+  const p = os.pagamento || { formas: [] };
+  const formas = Object.entries(c.FORMAS_DE_PAGAMENTO).map(([k, t]) =>
+    `<button type="button" class="chip" data-forma="${k}" aria-pressed="${p.formas.includes(k)}" ${travado ? 'disabled' : ''}>${ICONE.check}${k === 'entrada' ? 'Entrada + resto' : t}</button>`).join('');
+  const t = c.totais(os);
+  const doCliente = os.itens.filter((i) => i.doCliente && i.descricao.trim());
+  const carro = [os.veiculo.modeloBase || os.veiculo.modelo, os.veiculo.placa, os.cliente.nome.trim().split(/\s+/)[0]].filter(Boolean).join(' · ');
+  app.innerHTML = `
+  <div class="tela">
+    <header class="topo">
+      <a class="btn btn--icone" href="#/os/${os.id}" aria-label="Voltar para as peças">${ICONE.voltar}</a>
+      <span class="topo__titulo">Fechar e mandar</span>
+      <span class="salvo" id="salvo" aria-live="polite"></span>
+      <a class="btn btn--texto" href="#/folha/${os.id}">${ICONE.folha}<span>Folha</span></a>
+    </header>
+    <main class="pagina pagina--barra-dupla">
+      ${avisosDaOS(os, travado)}
+
+      <a class="resumo-escuro" href="#/os/${os.id}">
+        <span class="resumo-escuro__texto">
+          <small>${esc(carro || tituloDa(os))}</small>
+          <b class="num rola" id="t-total"></b>
+          <small class="num">${os.itens.length} ${os.itens.length === 1 ? 'item' : 'itens'}${t.mao ? ` · mão de obra ${c.dinheiro(t.mao)}` : ''}</small>
+        </span>
+        <span class="resumo-escuro__ver">Ver peças</span>
+      </a>
+
+      <section class="bloco" aria-labelledby="h-pag">
+        <h2 id="h-pag" class="bloco__nome">Pagamento</h2>
+        <p class="dica-bloco">Marque todas as formas que o cliente pode usar.</p>
+        <div class="chips chips--grade" role="group" aria-labelledby="h-pag">${formas}</div>
+        <div class="campo revela campo--linha" id="campo-entrada" ${p.formas.includes('entrada') ? '' : 'hidden'}>
+          <label for="entrada">Valor da entrada</label>
+          <div class="prefixo"><input class="entrada num" id="entrada" data-campo="pagamento.entrada" data-formato="dinheiro" inputmode="decimal" value="${c.valorNoCampo(p.entrada)}" placeholder="0,00" ${ro}></div>
+        </div>
+      </section>
+
+      <section class="bloco" aria-labelledby="h-prazo">
+        <h2 id="h-prazo" class="bloco__nome">Prazo</h2>
+        <div class="dupla">
+          <div class="campo">
+            <label for="inicio">Começa</label>
+            <input class="entrada" id="inicio" type="date" data-campo="inicio" value="${esc(os.inicio || '')}" ${ro}>
+          </div>
+          <div class="campo">
+            <label for="prazo">Entrega</label>
+            <input class="entrada" id="prazo" type="date" data-campo="prazo" value="${esc(os.prazo)}" ${ro}>
+          </div>
+        </div>
+        <div class="campo">
+          <label for="data">Data do orçamento</label>
+          <input class="entrada" id="data" type="date" data-campo="data" value="${esc(os.data)}" aria-describedby="dica-data" ${ro}>
+          <p class="dica-campo" id="dica-data">Vale ${c.VALIDADE_ORCAMENTO_DIAS} dias, até ${c.dataCurta(c.validadeDoOrcamento(os))}.</p>
+        </div>
+      </section>
+
+      <section class="bloco" aria-labelledby="h-gar">
+        <h2 id="h-gar" class="bloco__nome">Garantia e peças</h2>
+        <div class="caixa-opcoes">
+          <div class="caixa-opcoes__linha">
+            <label for="garantia">Garantia</label>
+            <select class="entrada entrada--curta" id="garantia" data-campo="garantiaDias" ${travado ? 'disabled' : ''}>
+              ${GARANTIAS.slice(1).map(([v, tx]) => `<option value="${v}" ${os.garantiaDias === v ? 'selected' : ''}>${tx}</option>`).join('')}
+            </select>
+          </div>
+          <label class="caixa-opcoes__linha interruptor">
+            <span>Peças originais de fábrica<small>Desligado: as peças da oficina são de reposição.</small></span>
+            <input type="checkbox" class="sr" data-campo="pecasOriginais" role="switch" ${os.pecasOriginais !== false ? 'checked' : ''} ${travado ? 'disabled' : ''}>
+            <span class="interruptor__trilho" aria-hidden="true"></span>
+          </label>
+          ${doCliente.length ? `<p class="caixa-opcoes__nota">${doCliente.length === 1 ? 'Peça trazida' : 'Peças trazidas'} pelo cliente, sem garantia: ${esc(doCliente.map((i) => i.descricao.trim()).join(', '))}.</p>` : ''}
+        </div>
+      </section>
+
+      <section class="bloco" aria-labelledby="h-obs">
+        <h2 class="bloco__nome" id="h-obs"><label for="obs">Observações</label></h2>
+        <textarea class="entrada" id="obs" data-campo="observacoes" rows="2" placeholder="Barulho na suspensão dianteira; cliente traz o carro às 8h" aria-describedby="dica-obs" ${ro}>${esc(os.observacoes)}</textarea>
+        <p class="dica-campo" id="dica-obs">Sai na folha e no que o cliente assina.</p>
+      </section>
+    </main>
+  </div>
+  <nav class="barra" aria-label="Ações">
+    <div class="barra__dentro barra__dentro--dupla">
+      ${travado
+        ? `<a class="btn btn--primary btn--largo" href="#/folha/${os.id}">${ICONE.folha} Folha e PDF</a>`
+        : `<button type="button" class="btn btn--primary btn--zap btn--largo" data-acao="enviar">${ICONE.conversa} Mandar para o cliente assinar</button>
+           <button type="button" class="btn btn--secondary btn--largo" data-acao="assinar-aqui">${ICONE.caneta} O cliente está aqui: assinar agora</button>`}
+    </div>
+  </nav>`;
 }
 
 function formatar(campo, valor) {
@@ -518,7 +718,7 @@ function ligarOS() {
       it.sistema = t.value;
       it.sistemaFixo = true;
       desenharItens(it);
-      document.getElementById(`desc-${os.itens.indexOf(it)}`)?.closest('.item')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      document.getElementById(`sis-${os.itens.indexOf(it)}`)?.focus({ preventScroll: true });
       agendarSalvar();
       recado(`${it.descricao || 'Item'}: ${nomeDoSistema(t.value)}`);
     }
@@ -534,7 +734,6 @@ function ligarOS() {
     if ((t.dataset.formato === 'dinheiro' || t.dataset.k === 'valor') && !t.readOnly) t.value = c.valorNoCampo(c.lerDinheiro(t.value));
     if (t.dataset.k === 'descricao') setTimeout(() => esconderSugestoes(Number(t.dataset.item)), 150);
     // a peca so muda de grupo quando o foco sai da lista: redesenhar no meio fecharia o teclado do iPhone
-    if (t.dataset.item !== undefined && !e.relatedTarget?.closest?.('#itens')) setTimeout(regrupar, 160);
     if (t.id === 'cliente') setTimeout(esconderClientes, 150);
     if (t.id === 'cpf' && t.value && !cpfValido(t.value)) marcarErro('cpf', 'erro-cpf', 'Esse CPF não confere. Veja se faltou ou trocou algum número.');
   }
@@ -584,14 +783,16 @@ function ligarOS() {
     switch (b.dataset.acao) {
       case 'falar': await falarNoOrcamento(); break;
       case 'novo-item': {
-        const novo = { descricao: '', qtd: 1, valor: 0, comprada: false, garantiaDias: null, ...(b.dataset.sistema ? { sistema: b.dataset.sistema } : {}) };
+        const novo = { descricao: '', qtd: 1, valor: 0, comprada: false, garantiaDias: null, ...(b.dataset.sistema ? { sistema: b.dataset.sistema, sistemaFixo: true } : {}) };
         os.itens.push(novo);
         desenharItens(novo);
-        const n = os.itens.indexOf(novo);
-        const campo = document.getElementById(`desc-${n}`);
-        campo.focus({ preventScroll: true });
-        campo.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        agendarSalvar();
+        abrirItem(novo, `#desc-${os.itens.indexOf(novo)}`);
+        break;
+      }
+      case 'abrir-item': abrirItem(os.itens[i]); break;
+      case 'fechar-item': fecharItem(); break;
+      case 'editar-carro': {
+        if (document.getElementById('carro-campos')?.hidden) abrirCarro(); else fecharCarro();
         break;
       }
       case 'mais':
@@ -613,29 +814,35 @@ function ligarOS() {
       case 'comprada': {
         const it = os.itens[i];
         it.comprada = !it.comprada;
-        b.setAttribute('aria-pressed', String(it.comprada));
+        b.setAttribute(b.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed', String(it.comprada));
         pulso(b);
         recado(it.comprada ? `${it.descricao || 'Peça'}: comprada` : `${it.descricao || 'Peça'}: falta comprar`);
         agendarSalvar();
         break;
       }
-      case 'opcoes': {
-        const m = document.getElementById(`mais-${i}`);
-        m.hidden = !m.hidden;
-        b.setAttribute('aria-expanded', String(!m.hidden));
+      case 'do-cliente': {
+        // peca do cliente: sem garantia e nada a comprar; voltar para a oficina devolve a garantia da OS
+        const it = os.itens[i];
+        const quer = b.dataset.quem === 'cliente';
+        if (!!it.doCliente === quer) break;
+        if (quer) { it.doCliente = true; it.garantiaDias = 0; it.comprada = false; }
+        else { delete it.doCliente; it.garantiaDias = null; }
+        desenharFolhaItem(`[data-acao="do-cliente"][data-quem="${b.dataset.quem}"]`);
+        atualizarTotais();
+        agendarSalvar();
+        recado(it.doCliente ? `${it.descricao || 'Peça'}: o cliente traz, sem garantia` : `${it.descricao || 'Peça'}: a oficina fornece, com a garantia da OS`);
         break;
       }
       case 'tirar': {
-        const linha = b.closest('.item');
-        const nome = os.itens[i].descricao;
-        linha.classList.add('saindo');
-        setTimeout(() => {
-          os.itens.splice(i, 1);
-          desenharItens();
-          atualizarTotais();
-          agendarSalvar();
-          recado(nome ? `${nome} saiu da lista` : 'Item tirado');
-        }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 190);
+        const nome = os.itens[i]?.descricao;
+        itemAberto = null;
+        os.itens.splice(i, 1);
+        const d = document.getElementById('folha-item');
+        if (d?.open) d.close();
+        desenharItens();
+        atualizarTotais();
+        agendarSalvar();
+        recado(nome ? `${nome} saiu da lista` : 'Item tirado');
         break;
       }
       case 'apagar': {
@@ -668,7 +875,7 @@ function ligarOS() {
         break;
       }
       case 'assinar-aqui': {
-        if (!validar()) return;
+        if (!prontoParaMandar(os)) { voltarParaCorrigir(os); return; }
         await salvarAgora();
         await aprenderPrecos();
         await lembrarCliente();
@@ -927,21 +1134,21 @@ async function falarNoOrcamento() {
   const { os } = atual;
   const novos = r.itens.map((it) => ({
     descricao: it.descricao, qtd: it.qtd, valor: it.valor, ...(it.unitario ? { unitario: it.unitario } : {}),
-    comprada: false, garantiaDias: null,
+    comprada: false, garantiaDias: it.doCliente ? 0 : null, ...(it.doCliente ? { doCliente: true } : {}),
   }));
   os.itens.push(...novos);
   if (r.maoDeObra != null) { os.maoDeObra = r.maoDeObra; const m = document.getElementById('mao'); if (m) m.value = c.valorNoCampo(r.maoDeObra); }
   if (r.desconto != null) { os.desconto = r.desconto; const d = document.getElementById('desconto'); if (d) d.value = c.valorNoCampo(r.desconto); }
   desenharItens();
-  for (const it of novos) document.getElementById(`desc-${os.itens.indexOf(it)}`)?.closest('.item')?.classList.add('chegou');
+  for (const it of novos) document.getElementById(`linha-${os.itens.indexOf(it)}`)?.classList.add('chegou');
   limparErro(document.getElementById('erro-itens'));
   atualizarTotais();
   agendarSalvar();
   const semPreco = r.itens.filter((it) => it.semPreco).length;
   const partes = [novos.length ? `${novos.length} ${novos.length === 1 ? 'item entrou' : 'itens entraram'}` : '', r.maoDeObra != null ? 'mão de obra' : '', r.desconto != null ? 'desconto' : ''].filter(Boolean).join(', ');
   recado(semPreco ? `${partes}. Falta o preço de ${semPreco}.` : `${partes || 'Nada entrou'}.`, 3500);
-  const primeiro = novos.find((it) => !(it.valor > 0)) || novos[0];
-  if (primeiro) document.getElementById(`desc-${os.itens.indexOf(primeiro)}`)?.closest('.item')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const primeiro = novos.find((it) => !(it.valor > 0) && !it.doCliente) || novos[0];
+  if (primeiro) document.getElementById(`linha-${os.itens.indexOf(primeiro)}`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function escolherSugestao(i, n) {
@@ -985,15 +1192,17 @@ function validar({ precisaTelefone = false } = {}) {
   if (precisaTelefone && os.cliente.telefone && !c.telefoneWhatsApp(os.cliente.telefone)) {
     erros.push(marcarErro('telefone', 'erro-telefone', 'Escreva o número com DDD, como (12) 99999-9999.'));
   }
+  if (erros.length) abrirCarro();
   const vazios = os.itens.filter((it) => !it.descricao.trim() && !(it.valor > 0));
   if (vazios.length) { os.itens = os.itens.filter((it) => it.descricao.trim() || it.valor > 0); desenharItens(); }
-  const semValor = os.itens.findIndex((it) => it.descricao.trim() && !(it.valor > 0));
+  const semValor = os.itens.findIndex((it) => it.descricao.trim() && !(it.valor > 0) && !it.doCliente);
   if (!os.itens.length && !(os.maoDeObra > 0)) {
     document.getElementById('erro-itens').textContent = 'Coloque pelo menos uma peça, um serviço ou a mão de obra.';
     erros.push(document.querySelector('[data-acao="novo-item"]'));
   } else if (semValor >= 0) {
     document.getElementById('erro-itens').textContent = `Falta o valor do item ${semValor + 1}.`;
-    erros.push(document.getElementById(`valor-${semValor}`));
+    if (!erros.length) { abrirItem(os.itens[semValor]); erros.push(document.getElementById(`valor-${semValor}`)); }
+    else erros.push(document.getElementById(`linha-${semValor}`));
   }
   if (erros.length) {
     erros[0]?.focus({ preventScroll: true });
@@ -1004,9 +1213,24 @@ function validar({ precisaTelefone = false } = {}) {
   return true;
 }
 
+// A etapa 2 confere sem tela: o que falta esta na etapa 1, que abre mostrando
+function prontoParaMandar(os, { precisaTelefone = false } = {}) {
+  if (!os.cliente.nome.trim()) return false;
+  if (os.cliente.cpf && !cpfValido(os.cliente.cpf)) return false;
+  if (precisaTelefone && os.cliente.telefone && !c.telefoneWhatsApp(os.cliente.telefone)) return false;
+  const cheios = os.itens.filter((it) => it.descricao.trim() || it.valor > 0);
+  if (!cheios.length && !(os.maoDeObra > 0)) return false;
+  return !cheios.some((it) => it.descricao.trim() && !(it.valor > 0) && !it.doCliente);
+}
+
+function voltarParaCorrigir(os, opcoes = {}) {
+  validarAoAbrir = opcoes;
+  location.hash = `#/os/${os.id}`;
+}
+
 async function enviar() {
   const { os, oficina } = atual;
-  if (!validar({ precisaTelefone: true })) return;
+  if (!prontoParaMandar(os, { precisaTelefone: true })) { voltarParaCorrigir(os, { precisaTelefone: true }); return; }
   if (c.orcamentoVencido(os)) { recado('Este orçamento venceu. Mude a data para hoje.', 4000); document.getElementById('data').focus(); return; }
   os.enviadoEm = new Date().toISOString();
   await salvarAgora();
@@ -1018,7 +1242,7 @@ async function enviar() {
   const numero = c.telefoneWhatsApp(os.cliente.telefone);
   window.open(`https://wa.me/${numero}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   html.dataset.direcao = 'nada';
-  telaOS(os.id);
+  telaOS(os.id, 'fechar');
 }
 
 // ================= FOLHA =================
@@ -1262,12 +1486,12 @@ async function rota() {
   }
   ouvintes?.abort();
   ouvintes = null;
-  const [, tela = '', id] = (location.hash || '#/').split('/');
+  const [, tela = '', id, sub] = (location.hash || '#/').split('/');
   const fundo = FUNDO[tela] ?? 0;
   html.dataset.direcao = fundo < fundoAntes ? 'volta' : 'vai';
   fundoAntes = fundo;
   window.scrollTo(0, 0);
-  if (tela === 'os' && id) return telaOS(id);
+  if (tela === 'os' && id) return telaOS(id, sub === 'fechar' ? 'fechar' : 'pecas');
   if (tela === 'folha' && id) return telaFolha(id);
   if (tela === 'ajustes') return telaAjustes();
   if (tela === 'clientes') return telaClientes();

@@ -33,6 +33,10 @@ const NAO_ABRE_DEPOIS = new Set(['de', 'do', 'da', 'dos', 'das', 'no', 'na', 'no
   'carga', 'higienizacao', 'revisao', 'cabo', 'tampa']);
 const abrePeca = (tok) => ABRE.has(tok) || ABRE.has(tok.replace(/es$/, '')) || ABRE.has(tok.replace(/s$/, ''));
 
+// "pastilha do cliente", "o cliente traz a correia", "amortecedor que o cliente trouxe": a peca vem do cliente
+const DEPOIS_DE_CLIENTE = new Set(['traz', 'tras', 'trouxe', 'trazer', 'trouxer', 'vai', 'mesmo', 'ja', 'comprou']);
+const ANTES_DE_CLIENTE = new Set(['do', 'da', 'que', 'o', 'a', 'pelo', 'pela', 'e']);
+
 const VERBOS_DO_COMECO = new Set(['trocar', 'troca', 'colocar', 'coloca', 'por', 'botar', 'bota', 'poe', 'precisa', 'precisa de', 'vai', 'tem', 'mais', 'e', 'tambem', 'item']);
 
 // "trezentos e vinte" -> "320"; "mil e duzentos" -> "1200"; "dois mil" -> "2000"
@@ -98,7 +102,8 @@ function limparNome(palavras) {
 
 /**
  * Le a fala inteira. precos = os precos que a oficina ja usou (nome bonito, preco e sistema aprendidos).
- * Devolve { itens: [{ descricao, qtd, valor, unitario?, sistema, semPreco }], maoDeObra?, desconto? }
+ * Devolve { itens: [{ descricao, qtd, valor, unitario?, sistema, semPreco, doCliente? }], maoDeObra?, desconto? }
+ * A peca que o cliente traz entra com valor 0 (ele ja comprou) e com doCliente: true.
  */
 export function lerFala(texto, precos = {}) {
   const toks = numerosPorExtenso(pedacos(texto));
@@ -120,8 +125,9 @@ export function lerFala(texto, precos = {}) {
       const conhecido = precos?.[chave];
       let valor = atual.total ?? (atual.unit != null ? atual.unit * qtd : null);
       let unitario = atual.unit ?? (atual.total != null ? atual.total / qtd : null);
+      const doCliente = !!atual.doCliente;
       const semPreco = valor == null;
-      if (semPreco && conhecido?.unitario) { unitario = conhecido.unitario; valor = conhecido.unitario * qtd; }
+      if (semPreco && conhecido?.unitario && !doCliente) { unitario = conhecido.unitario; valor = conhecido.unitario * qtd; }
       const descricao = conhecido?.nome || maiuscula(nome);
       itens.push({
         descricao,
@@ -129,7 +135,8 @@ export function lerFala(texto, precos = {}) {
         valor: Math.round((valor || 0) * 100) / 100,
         ...(unitario ? { unitario: Math.round(unitario * 100) / 100 } : {}),
         sistema: sistemaDaPeca(descricao, precos) || 'outros',
-        semPreco: semPreco && !conhecido?.unitario,
+        semPreco: !doCliente && semPreco && !conhecido?.unitario,
+        ...(doCliente ? { doCliente: true } : {}),
       });
     }
     atual = { nome: [], qtd: null, unit: null, total: null, porCada: false };
@@ -152,6 +159,13 @@ export function lerFala(texto, precos = {}) {
     const n = lerNumero(tok);
     if (n == null) {
       if (DINHEIRO.has(tok) || tok === 'cada' || tok === 'x') continue;
+      if (!campo && tok === 'cliente') {
+        if (atual.total != null || atual.unit != null) fechar();
+        atual.doCliente = true;
+        while (atual.nome.length && ANTES_DE_CLIENTE.has(atual.nome[atual.nome.length - 1].n)) atual.nome.pop();
+        while (DEPOIS_DE_CLIENTE.has(t[i + 1])) i++;
+        continue;
+      }
       // a peca anterior (ou a mao de obra) ja tem preco: palavra nova comeca outra peca
       if (atual.total != null || atual.unit != null) fechar();
       // lista corrida sem preco: uma peca do catalogo (o nome mais longo) ou uma palavra que abre peca comeca outra

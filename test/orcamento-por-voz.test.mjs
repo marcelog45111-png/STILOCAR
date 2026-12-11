@@ -151,3 +151,21 @@ test('catalogo: falas longas de oficina separadas e no grupo certo', async () =>
   assert.equal(sistemaPeloCatalogo('Terminal da bateria'), 'eletrica');
   assert.equal(sistemaPeloCatalogo('Faróis'), 'eletrica');
 });
+
+test('peca que o cliente traz, falada de varios jeitos, entra sem preco e sem garantia', () => {
+  const precos = aprenderPrecos({}, [{ descricao: 'Pastilha de freio', qtd: 1, valor: 180 }]);
+  const r = lerFala('disco de freio 300, pastilha de freio do cliente, mao de obra 250', precos);
+  assert.equal(r.itens.length, 2);
+  assert.equal(r.itens[0].doCliente, undefined);
+  assert.equal(r.itens[1].descricao, 'Pastilha de freio');
+  assert.equal(r.itens[1].doCliente, true);
+  assert.equal(r.itens[1].valor, 0); // o preco aprendido nao entra: o cliente ja comprou
+  assert.equal(r.itens[1].semPreco, false);
+  assert.equal(r.maoDeObra, 250);
+
+  const r2 = lerFala('o cliente traz a correia dentada, tensor 150');
+  assert.deepEqual(r2.itens.map((i) => [i.descricao, !!i.doCliente, i.valor]), [['Correia dentada', true, 0], ['Tensor', false, 150]]);
+
+  const r3 = lerFala('amortecedor que o cliente trouxe 2 unidades');
+  assert.deepEqual(r3.itens.map((i) => [i.descricao, i.qtd, !!i.doCliente]), [['Amortecedor', 2, true]]);
+});

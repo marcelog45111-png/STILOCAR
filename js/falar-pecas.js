@@ -23,7 +23,7 @@ function previaHtml(r) {
   }
   const ordem = [...grupos.keys()].sort((a, b) => (POR_ID[a]?.ordem ?? 99) - (POR_ID[b]?.ordem ?? 99));
   const linha = (it) => `<li><span>${esc(it.descricao)}${it.qtd > 1 ? ` <small>${it.qtd} ×${it.unitario ? ` ${dinheiro(it.unitario)}` : ''}</small>` : ''}</span>
-    ${it.semPreco ? '<em class="fv-sem">sem preço</em>' : `<b class="num">${dinheiro(it.valor)}</b>`}</li>`;
+    ${it.doCliente ? '<em class="fv-sem">cliente traz</em>' : it.semPreco ? '<em class="fv-sem">sem preço</em>' : `<b class="num">${dinheiro(it.valor)}</b>`}</li>`;
   return ordem.map((id) => `<section class="fv-grupo"><h3>${esc(nomeDoSistema(id))}</h3><ul>${grupos.get(id).map(linha).join('')}</ul></section>`).join('')
     + (r.maoDeObra != null ? `<p class="fv-extra"><span>Mão de obra</span><b class="num">${dinheiro(r.maoDeObra)}</b></p>` : '')
     + (r.desconto != null ? `<p class="fv-extra"><span>Desconto</span><b class="num">− ${dinheiro(r.desconto)}</b></p>` : '');

@@ -79,3 +79,39 @@ test('a mensagem do WhatsApp leva nome, carro, total e link', () => {
   assert.match(m, /R\$\s150,00/);
   assert.match(m, /t=abc/);
 });
+
+// Stilo Car: a peca da oficina nao e original e tem 3 meses; a que o cliente traz nao tem garantia
+test('peca que o cliente traz fica sem garantia; a da oficina segue a da OS', () => {
+  const os = { garantiaDias: 90, itens: [
+    { descricao: 'Pastilha de freio', qtd: 1, valor: 0, doCliente: true, garantiaDias: null },
+    { descricao: 'Disco de freio', qtd: 2, valor: 300, garantiaDias: null },
+    { descricao: 'Bateria', qtd: 1, valor: 500, garantiaDias: 365 },
+  ] };
+  assert.equal(c.garantiaDoItem(os.itens[0], os), 0);
+  assert.equal(c.garantiaDoItem(os.itens[1], os), 90);
+  assert.equal(c.garantiaDoItem(os.itens[2], os), 365);
+});
+
+test('o termo diz que a peca da oficina nao e original e que a do cliente nao tem garantia', () => {
+  const of = { nome: 'Stilo Car' };
+  const os = { numero: 7, garantiaDias: 90, pecasOriginais: false, maoDeObra: 200, pagamento: {}, itens: [
+    { descricao: 'Pastilha de freio', qtd: 1, valor: 0, doCliente: true },
+    { descricao: 'Disco de freio', qtd: 2, valor: 300 },
+  ] };
+  const termo = c.termoDeAutorizacao(os, of).join('\n');
+  assert.match(termo, /não são originais de fábrica/);
+  assert.match(termo, /Garantia de 3 meses .*peças fornecidas pela oficina/);
+  assert.match(termo, /Pastilha de freio.*trazida pelo cliente.*sem garantia/i);
+  // sem peca do cliente, nada de linha a mais
+  const so = c.termoDeAutorizacao({ ...os, itens: [os.itens[1]] }, of).join('\n');
+  assert.doesNotMatch(so, /trazid/);
+});
+
+test('marcar peca do cliente muda o que foi assinado; OS antiga continua com o mesmo codigo', () => {
+  const of = { nome: 'Stilo Car' };
+  const base = { numero: 1, data: '2026-12-09', garantiaDias: 90, itens: [{ descricao: 'Pastilha', qtd: 1, valor: 0, garantiaDias: null }] };
+  const antes = c.conteudoAssinado(base, of);
+  assert.equal('doCliente' in antes.itens[0], false);
+  const depois = c.conteudoAssinado({ ...base, itens: [{ ...base.itens[0], doCliente: true }] }, of);
+  assert.equal(depois.itens[0].doCliente, true);
+});

@@ -90,7 +90,7 @@ export async function folhaHtml(os, of) {
   const linhas = os.itens.map((i, n) => `
       <tr>
         <td class="fl-n num">${n + 1}</td>
-        <td>${esc(i.descricao)}${i.garantiaDias != null ? `<small>Garantia: ${c.textoDaGarantia(i.garantiaDias)}</small>` : ''}</td>
+        <td>${esc(i.descricao)}${i.doCliente ? '<small>Peça trazida pelo cliente · sem garantia</small>' : i.garantiaDias != null ? `<small>Garantia: ${c.textoDaGarantia(i.garantiaDias)}</small>` : ''}</td>
         <td class="fl-qtd num">${i.qtd}</td>
         <td class="fl-valor num">${c.dinheiro(i.valor)}</td>
       </tr>`).join('');

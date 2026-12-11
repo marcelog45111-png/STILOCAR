@@ -172,6 +172,8 @@ export function conteudoAssinado(os, oficina) {
       qtd: Number(i.qtd) || 1,
       valor: arred(i.valor),
       garantiaDias: i.garantiaDias ?? null,
+      // so entra quando marcado: o codigo de quem ja assinou continua o mesmo
+      ...(i.doCliente ? { doCliente: true } : {}),
     })),
     maoDeObra: t.mao,
     desconto: t.desconto,
@@ -195,16 +197,29 @@ export function textoDaGarantia(dias) {
   return `${dias} dias`;
 }
 
+// A peca que o cliente traz nao tem garantia da oficina; as outras seguem a da linha ou a da OS
+export function garantiaDoItem(item, os) {
+  if (item?.doCliente) return 0;
+  return item?.garantiaDias ?? os?.garantiaDias ?? GARANTIA_PADRAO_DIAS;
+}
+
 export function termoDeAutorizacao(os, oficina) {
   const garantia = textoDaGarantia(os.garantiaDias ?? GARANTIA_PADRAO_DIAS);
+  const doCliente = (os.itens || []).filter((i) => i.doCliente && String(i.descricao || '').trim());
   const linhas = [
     `Autorizo a ${oficina.nome || 'oficina'} a fazer os serviços e trocar as peças deste orçamento nº ${os.numero}, pelo valor total de ${dinheiro(totais(os).total)}.`,
     os.pecasOriginais === false
-      ? 'Autorizo o uso de peças que não são originais e novas, como combinado com a oficina.'
+      ? 'As peças fornecidas pela oficina são de reposição e não são originais de fábrica, como combinado.'
       : 'As peças usadas são novas e originais, salvo outra combinação escrita neste orçamento.',
     'Nenhum serviço ou peça fora desta lista será cobrado sem a minha aprovação de um novo orçamento.',
-    `Garantia de ${garantia} a partir da entrega, nos serviços e nas peças trocadas, menos onde a linha disser outra.`,
+    `Garantia de ${garantia} a partir da entrega, nos serviços e nas peças fornecidas pela oficina, menos onde a linha disser outra.`,
   ];
+  if (doCliente.length) {
+    const nomes = doCliente.map((i) => String(i.descricao).trim()).join(', ');
+    linhas.push(doCliente.length === 1
+      ? `${nomes}: peça trazida pelo cliente, sem garantia da oficina.`
+      : `${nomes}: peças trazidas pelo cliente, sem garantia da oficina.`);
+  }
   if (os.inicio && os.prazo) linhas.push(`Início do serviço em ${dataCurta(os.inicio)} e entrega prevista para ${dataCurta(os.prazo)}.`);
   else if (os.inicio) linhas.push(`Início do serviço em ${dataCurta(os.inicio)}.`);
   else if (os.prazo) linhas.push(`Entrega prevista para ${dataCurta(os.prazo)}.`);

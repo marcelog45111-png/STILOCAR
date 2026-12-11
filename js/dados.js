@@ -14,6 +14,7 @@ export const OFICINA_PADRAO = {
   telefone: '(12) 3921-4044',
   pix: '',
   garantiaDias: GARANTIA_PADRAO_DIAS,
+  pecasOriginais: false, // as pecas que a Stilo Car fornece sao de reposicao
   marcas: 'Renault e Peugeot',
 };
 
@@ -63,7 +64,7 @@ export function novaOS(numero, oficina, agora = new Date()) {
     inicio: '',
     prazo: '',
     garantiaDias: oficina.garantiaDias ?? GARANTIA_PADRAO_DIAS,
-    pecasOriginais: true,
+    pecasOriginais: oficina.pecasOriginais ?? OFICINA_PADRAO.pecasOriginais,
     observacoes: '',
     token: tokenNovo(),
     enviadoEm: null,

@@ -38,7 +38,7 @@ function resumo(os, of) {
   <section class="bloco" aria-labelledby="h-lista">
     <div class="bloco__cabeca"><h2 id="h-lista">Peças e serviços</h2><span class="rotulo">${os.itens.length} ${os.itens.length === 1 ? 'item' : 'itens'}</span></div>
     <div class="totais">
-      ${os.itens.map((i) => `<div class="totais__linha"><span>${esc(i.descricao)}${i.qtd > 1 ? ` <span class="apagado">× ${i.qtd}</span>` : ''}</span><span class="num">${c.dinheiro(i.valor)}</span></div>`).join('')}
+      ${os.itens.map((i) => `<div class="totais__linha"><span>${esc(i.descricao)}${i.qtd > 1 ? ` <span class="apagado">× ${i.qtd}</span>` : ''}${i.doCliente ? '<br><span class="apagado" style="font-size:14px">Você traz a peça · sem garantia</span>' : ''}</span><span class="num">${c.dinheiro(i.valor)}</span></div>`).join('')}
       <div class="totais__linha" style="border-top:1px solid var(--line);padding-top:12px"><span>Total peças</span><span class="num">${c.dinheiro(t.pecas)}</span></div>
       <div class="totais__linha"><span>Mão de obra</span><span class="num">${c.dinheiro(t.mao)}</span></div>
       ${t.desconto ? `<div class="totais__linha"><span>Desconto</span><span class="num">− ${c.dinheiro(t.desconto)}</span></div>` : ''}
