@@ -36,6 +36,20 @@ export function normalizar(t) {
     .trim();
 }
 
+// valor = o total da peca (quantidade x preco de cada)
+export const precoDeCada = (it) => it.unitario ?? arred((Number(it.valor) || 0) / (it.qtd || 1));
+
+export function porPrecoDeCada(it, preco) {
+  it.unitario = arred(preco);
+  it.valor = arred(it.unitario * it.qtd);
+}
+
+export function mudarQuantidade(it, qtd) {
+  const preco = precoDeCada(it);
+  it.qtd = Math.max(1, Math.min(99, qtd));
+  if (preco > 0) porPrecoDeCada(it, preco);
+}
+
 export function totalPecas(itens) {
   return arred((itens || []).reduce((s, i) => s + (Number(i.valor) || 0), 0));
 }

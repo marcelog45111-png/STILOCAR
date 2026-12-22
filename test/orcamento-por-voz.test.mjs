@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sistemaDaPeca, gruposDosItens } from '../js/sistemas.js';
-import { lerFala } from '../js/fala.js';
+import { lerFala } from '../js/voz/ler-fala.js';
 import { aprenderPrecos } from '../js/conta.js';
 
 test('cada peca vai para o sistema certo', () => {
@@ -96,7 +96,7 @@ test('outros jeitos de falar', () => {
 });
 
 test('pedacos da escuta: comum, repetidos e acumulados', async () => {
-  const { juntarPedacos } = await import('../js/fala.js');
+  const { juntarPedacos } = await import('../js/voz/escuta.js');
   // Chrome do computador: cada frase vem uma vez
   assert.equal(juntarPedacos(['correia dentada 320', ' jogo de velas 4 por 45']), 'correia dentada 320 jogo de velas 4 por 45');
   // Android/iPhone: cada pedaco traz o anterior
@@ -168,4 +168,38 @@ test('peca que o cliente traz, falada de varios jeitos, entra sem preco e sem ga
 
   const r3 = lerFala('amortecedor que o cliente trouxe 2 unidades');
   assert.deepEqual(r3.itens.map((i) => [i.descricao, i.qtd, !!i.doCliente]), [['Amortecedor', 2, true]]);
+});
+
+test('fala de verdade: ouvido errado, outro lado, numeros seguidos, correcao e medidas', () => {
+  const casos = {
+    // o celular ouviu errado
+    'violeta dianteira pivot homo cinética cochim do motor': [['Bieleta dianteira', 1, 0], ['Pivô', 1, 0], ['Homocinética', 1, 0], ['Coxim do motor', 1, 0]],
+    'pastilha de frio 180 embriagem 850': [['Pastilha de freio', 1, 180], ['Embreagem', 1, 850]],
+    // a mesma peca do outro lado
+    'amortecedor dianteiro 380 traseiro 350': [['Amortecedor dianteiro', 1, 380], ['Amortecedor traseiro', 1, 350]],
+    'dois amortecedores dianteiros e dois traseiros': [['Amortecedores dianteiros', 2, 0], ['Amortecedores traseiros', 2, 0]],
+    // numeros
+    'vela quatro quarenta e cinco cada': [['Vela', 4, 180]],
+    'filtro de óleo quarenta e cinco e noventa': [['Filtro de óleo', 1, 45.9]],
+    'correia dentada 320 reais e 50 centavos': [['Correia dentada', 1, 320.5]],
+    '320 da correia dentada e 180 da pastilha': [['Correia dentada', 1, 320], ['Pastilha', 1, 180]],
+    // correcao
+    'jogo de vela 180, não, 190': [['Jogo de vela', 1, 190]],
+    'correia dentada 320, apaga a última, pastilha 90': [['Pastilha', 1, 90]],
+    'correia dentada 320 pastilha 90 tensor 50 apaga a pastilha': [['Correia dentada', 1, 320], ['Tensor', 1, 50]],
+    // medidas
+    'óleo cinco w trinta quatro litros 45 cada': [['Óleo 5W30', 4, 180]],
+    'pneu 175 70 14 quatro 380 cada': [['Pneu 175/70 R14', 4, 1520]],
+    'bateria 60 amperes 450': [['Bateria 60 amperes', 1, 450]],
+  };
+  for (const [fala, esperado] of Object.entries(casos)) assert.deepEqual(lerFala(fala).itens.map((i) => [i.descricao, i.qtd, i.valor]), esperado, fala);
+});
+
+test('peca fora do catalogo se separa pela pausa e, depois de usada, pelo nome', async () => {
+  const { juntarPedacos, melhorPalpite } = await import('../js/voz/escuta.js');
+  assert.equal(juntarPedacos(['rebimboca', 'grampo do forro', 'amortecedor', 'dianteiro', '380']), 'rebimboca, grampo do forro, amortecedor dianteiro 380');
+  assert.equal(juntarPedacos(['sensor', 'map']), 'sensor map');
+  assert.equal(melhorPalpite(['disco de frio', 'disco de freio']), 'disco de freio');
+  const precos = aprenderPrecos({}, [{ descricao: 'Rebimboca', qtd: 1, valor: 50 }]);
+  assert.deepEqual(curto(lerFala('correia dentada rebimboca tensor', precos)).map((i) => [i[0], i[2]]), [['Correia dentada', 0], ['Rebimboca', 50], ['Tensor', 0]]);
 });

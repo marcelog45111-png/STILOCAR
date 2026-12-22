@@ -2,7 +2,7 @@
 // escolherCarro(atual, { marcasDaOficina }) devolve { marca, modeloBase, ano, versao } ou { manual: true } ou null.
 import { montarIndice, buscar, acharMarca, acharModelo, anosDaMarca, restoDaVersao, MARCAS_COMUNS } from './carros.js';
 import { normalizar } from './conta.js';
-import { esc } from './ui.js';
+import { ICONE, esc, movimentoReduzido } from './ui.js';
 
 let indicePromessa = null;
 export function carregarCarros() {
@@ -13,9 +13,6 @@ export function carregarCarros() {
   return indicePromessa;
 }
 
-const VOLTAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-const FECHAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-const SETA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 
 const PASSOS = [['marca', 'Marca'], ['modelo', 'Modelo'], ['ano', 'Ano'], ['versao', 'Versão']];
 
@@ -45,7 +42,7 @@ export async function escolherCarro(atual = {}, { marcasDaOficina = [] } = {}) {
   return new Promise((resolver) => {
     const terminar = (valor) => {
       dlg.classList.add('saindo');
-      setTimeout(() => { dlg.close(); dlg.remove(); resolver(valor); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200);
+      setTimeout(() => { dlg.close(); dlg.remove(); resolver(valor); }, movimentoReduzido() ? 0 : 200);
     };
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); if (passo !== 'marca') voltar(); else terminar(null); });
     dlg.addEventListener('click', (e) => {
@@ -99,9 +96,9 @@ export async function escolherCarro(atual = {}, { marcasDaOficina = [] } = {}) {
       const titulo = { marca: 'Qual é a marca?', modelo: `Qual ${escolha.marca?.nome}?`, ano: `${escolha.marca?.nome} ${escolha.modelo?.nome}: de que ano?`, versao: 'Qual versão?' }[passo];
       return `
       <div class="fc-topo">
-        ${i > 0 ? `<button class="btn btn--icone" data-fc="voltar" aria-label="Voltar um passo">${VOLTAR}</button>` : '<span class="fc-vago"></span>'}
+        ${i > 0 ? `<button class="btn btn--icone" data-fc="voltar" aria-label="Voltar um passo">${ICONE.voltar}</button>` : '<span class="fc-vago"></span>'}
         <h2 id="fc-titulo">${esc(titulo)}</h2>
-        <button class="btn btn--icone" data-fc="fechar" aria-label="Fechar">${FECHAR}</button>
+        <button class="btn btn--icone" data-fc="fechar" aria-label="Fechar">${ICONE.fechar}</button>
       </div>
       <ol class="fc-trilha" aria-label="Passos">
         ${PASSOS.map(([p, nome], j) => `<li><button data-fc="ir" data-v="${p}" ${j >= i ? 'disabled' : ''} ${j === i ? 'aria-current="step"' : ''}>
@@ -125,7 +122,7 @@ export async function escolherCarro(atual = {}, { marcasDaOficina = [] } = {}) {
     }
 
     function linha(fc, v, titulo, sub = '') {
-      return `<button class="fc-linha" data-fc="${fc}" data-v="${esc(v)}"><span><b>${esc(titulo)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${SETA}</button>`;
+      return `<button class="fc-linha" data-fc="${fc}" data-v="${esc(v)}"><span><b>${esc(titulo)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${ICONE.seta}</button>`;
     }
 
     function desenharLista() {
@@ -138,7 +135,7 @@ export async function escolherCarro(atual = {}, { marcasDaOficina = [] } = {}) {
           const achados = buscar(indice, busca, 20);
           html = achados.length ? achados.map((r) => r.tipo === 'marca'
             ? linha('marca', r.marca.nome, r.marca.nome, 'Marca')
-            : `<button class="fc-linha" data-fc="modelo-de" data-v="${esc(JSON.stringify([r.marca.nome, r.modelo.nome]))}"><span><b>${esc(r.marca.nome)} ${esc(r.modelo.nome)}</b><small>Modelo</small></span>${SETA}</button>`).join('')
+            : `<button class="fc-linha" data-fc="modelo-de" data-v="${esc(JSON.stringify([r.marca.nome, r.modelo.nome]))}"><span><b>${esc(r.marca.nome)} ${esc(r.modelo.nome)}</b><small>Modelo</small></span>${ICONE.seta}</button>`).join('')
             : `<p class="fc-nada">Nada com “${esc(busca)}”. Confira a escrita ou escreva o carro à mão.</p>`;
         } else {
           const daOficina = marcasDaOficina.map((n) => acharMarca(indice, n)).filter(Boolean);
@@ -158,7 +155,7 @@ export async function escolherCarro(atual = {}, { marcasDaOficina = [] } = {}) {
           `<button class="fc-tile num${a === escolha.ano ? ' fc-tile--sim' : ''}" data-fc="ano" data-v="${a}">${a}</button>`).join('')}</div>`;
       } else {
         const lista = escolha.modelo.versoes.filter((v) => !q || q.split(' ').every((p) => normalizar(v).includes(p)));
-        html = `<button class="fc-linha fc-linha--pular" data-fc="versao" data-v=""><span><b>Não sei a versão</b><small>Fica só ${esc(escolha.marca.nome)} ${esc(escolha.modelo.nome)} ${escolha.ano}</small></span>${SETA}</button>`
+        html = `<button class="fc-linha fc-linha--pular" data-fc="versao" data-v=""><span><b>Não sei a versão</b><small>Fica só ${esc(escolha.marca.nome)} ${esc(escolha.modelo.nome)} ${escolha.ano}</small></span>${ICONE.seta}</button>`
           + lista.map((v) => linha('versao', v, restoDaVersao(v, escolha.modelo.nome))).join('');
       }
       el.innerHTML = html;

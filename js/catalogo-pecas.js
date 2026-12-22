@@ -89,7 +89,7 @@ export const CATALOGO = {
     ponta de eixo|feixe de mola|suspensao|suspensao dianteira|suspensao traseira|revisao da suspensao|kit suspensao`),
 
   direcao: P(`
-    terminal de direcao|terminal da direcao|terminal|barra axial|axial|caixa de direcao|caixa da direcao|setor de direcao|
+    terminal de direcao|terminal da direcao|terminal axial|terminal|barra axial|axial|caixa de direcao|caixa da direcao|setor de direcao|
     cremalheira|bomba de direcao|bomba da direcao|bomba de direcao hidraulica|bomba da direcao hidraulica|
     oleo da direcao|oleo da direcao hidraulica|fluido de direcao|fluido da direcao|reservatorio da direcao|
     mangueira da direcao|mangueira de pressao da direcao|coluna de direcao|direcao eletrica|motor da direcao eletrica|
@@ -165,28 +165,27 @@ export function radical(tok) {
 }
 export const palavras = (texto) => normalizar(texto).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 
-// indice: primeira palavra -> entradas (as mais longas primeiro)
-const INDICE = new Map();
-for (const [sistema, nomes] of Object.entries(CATALOGO)) {
-  for (const nome of nomes) {
+// indice: primeira palavra -> pecas que comecam nela (as de nome mais longo primeiro)
+export function montarIndice(pecas) {
+  const indice = new Map();
+  for (const { nome, ...dados } of pecas) {
     const toks = palavras(nome).map(radical);
     if (!toks.length) continue;
-    if (!INDICE.has(toks[0])) INDICE.set(toks[0], []);
-    INDICE.get(toks[0]).push({ toks, sistema });
+    if (!indice.has(toks[0])) indice.set(toks[0], []);
+    indice.get(toks[0]).push({ toks, tamanho: toks.length, ...dados });
   }
+  for (const lista of indice.values()) lista.sort((a, b) => b.tamanho - a.tamanho);
+  return indice;
 }
-for (const lista of INDICE.values()) lista.sort((a, b) => b.toks.length - a.toks.length);
 
-/** A peca do catalogo que comeca na palavra i (palavras ja no radical). { tamanho, sistema } ou null. */
-export function casarEm(rads, i) {
-  const lista = INDICE.get(rads[i]);
-  if (!lista) return null;
-  for (const e of lista) {
-    let ok = true;
-    for (let k = 0; k < e.toks.length; k++) if (rads[i + k] !== e.toks[k]) { ok = false; break; }
-    if (ok) return { tamanho: e.toks.length, sistema: e.sistema };
-  }
-  return null;
+const INDICE = montarIndice(Object.entries(CATALOGO).flatMap(([sistema, nomes]) => nomes.map((nome) => ({ nome, sistema }))));
+
+/** Todas as palavras que aparecem em nomes de pecas, no radical. */
+export const VOCABULARIO = new Set(Object.values(CATALOGO).flat().flatMap((nome) => palavras(nome).map(radical)));
+
+/** A peca (a de nome mais longo) que comeca na palavra i. rads = palavras no radical. { tamanho, sistema } ou null. */
+export function casarEm(rads, i, indice = INDICE) {
+  return indice.get(rads[i])?.find((peca) => peca.toks.every((tok, k) => rads[i + k] === tok)) || null;
 }
 
 /** O grupo de uma peca pelo catalogo: o nome mais longo que aparece na descricao (o mais cedo, no empate). */
